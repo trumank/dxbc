@@ -18,6 +18,14 @@ const COMMENT_COLOR: term::color::Color = term::color::BRIGHT_BLACK;
 const OPCODE_COLOR: term::color::Color = term::color::BLUE;
 const IMMEDIATE_COLOR: term::color::Color = term::color::BRIGHT_BLACK;
 
+#[derive(Clone, Copy)]
+enum ImmediateFormat {
+    Float,       // 1.500000
+    SignedInt,   // -5, 10
+    UnsignedInt, // 5, 10
+    Hex,         // 0xDEADBEEF
+}
+
 fn get_name_token_name(mode: NameToken) -> &'static str {
     match mode {
         NameToken::Undefined => "undefined",
@@ -127,24 +135,24 @@ impl DisasmConsumer {
             Immediate::U32(val) => { write!(self.out, "{}", val).unwrap(); },
             Immediate::U64(val) => { write!(self.out, "{}", val).unwrap(); },
             Immediate::Relative(operand) => {
-                self.write_operand(&operand);
+                self.write_operand(&operand, ImmediateFormat::Float);
             },
             Immediate::U32Relative(val, operand) => {
                 write!(self.out, "{} + ", val).unwrap();
-                self.write_operand(&operand);
+                self.write_operand(&operand, ImmediateFormat::Float);
             },
             Immediate::U64Relative(val, operand) => {
                 write!(self.out, "{} + ", val).unwrap();
-                self.write_operand(&operand);
+                self.write_operand(&operand, ImmediateFormat::Float);
             },
         }
     }
 
-    fn write_operands<'a>(&mut self, operands: &[OperandToken0<'a>]) {
+    fn write_operands<'a>(&mut self, operands: &[OperandToken0<'a>], format: ImmediateFormat) {
         let len = operands.len();
 
         for (idx, operand) in operands.iter().enumerate() {
-            self.write_operand(operand);
+            self.write_operand(operand, format);
             if idx + 1 != len {
                 write!(self.out, ", ").unwrap();
             }
@@ -153,7 +161,7 @@ impl DisasmConsumer {
         writeln!(self.out, "").unwrap();
     }
 
-    fn write_operand<'a>(&mut self, operand: &OperandToken0<'a>) {
+    fn write_operand<'a>(&mut self, operand: &OperandToken0<'a>, format: ImmediateFormat) {
         let ty = operand.get_operand_type();
 
         match ty {
@@ -170,10 +178,22 @@ impl DisasmConsumer {
                 for imm in immediates {
                     match imm {
                         Immediate::U32(val) => {
-                            literals.push(format!("{:.6}", f32::from_bits(val)));
+                            let formatted = match format {
+                                ImmediateFormat::Float => format!("{:.6}", f32::from_bits(val)),
+                                ImmediateFormat::SignedInt => format!("{}", val as i32),
+                                ImmediateFormat::UnsignedInt => format!("{}", val),
+                                ImmediateFormat::Hex => format!("0x{:08X}", val),
+                            };
+                            literals.push(formatted);
                         },
                         Immediate::U64(val) => {
-                            literals.push(format!("{:.6}", f64::from_bits(val)));
+                            let formatted = match format {
+                                ImmediateFormat::Float => format!("{:.6}", f64::from_bits(val)),
+                                ImmediateFormat::SignedInt => format!("{}", val as i64),
+                                ImmediateFormat::UnsignedInt => format!("{}", val),
+                                ImmediateFormat::Hex => format!("0x{:016X}", val),
+                            };
+                            literals.push(formatted);
                         }
                         _ => {}
                     }
@@ -582,41 +602,47 @@ impl Consumer for DisasmConsumer {
             },
             Add(add) => {
                 self.write_instruction(opcode, offset, "add");
-                self.write_operands(&[add.dst, add.a, add.b]);
+                self.write_operands(&[add.dst, add.a, add.b], ImmediateFormat::Float);
             },
             And(and) => {
                 self.write_instruction(opcode, offset, "and");
-                self.write_operands(&[and.dst, and.a, and.b]);
+                self.write_operands(&[and.dst, and.a, and.b], ImmediateFormat::Hex);
             },
             Mul(mul) => {
                 self.write_instruction(opcode, offset, "mul");
-                self.write_operands(&[mul.dst, mul.a, mul.b]);
+                self.write_operands(&[mul.dst, mul.a, mul.b], ImmediateFormat::Float);
             },
             Mad(mad) => {
                 self.write_instruction(opcode, offset, "mad");
-                self.write_operands(&[mad.dst, mad.a, mad.b, mad.c]);
+                self.write_operands(&[mad.dst, mad.a, mad.b, mad.c], ImmediateFormat::Float);
             }
             Mov(mov) => {
                 self.write_instruction(opcode, offset, "mov");
-                self.write_operands(&[mov.dst, mov.src]);
+                self.write_operands(&[mov.dst, mov.src], ImmediateFormat::Float);
             }
             Itof(itof) => {
                 self.write_instruction(opcode, offset, "itof");
-                self.write_operands(&[itof.dst, itof.src]);
+                self.write_operand(&itof.dst, ImmediateFormat::Float);
+                write!(self.out, ", ").unwrap();
+                self.write_operand(&itof.src, ImmediateFormat::SignedInt);
+                writeln!(self.out, "").unwrap();
             }
             Utof(utof) => {
                 self.write_instruction(opcode, offset, "utof");
-                self.write_operands(&[utof.dst, utof.src]);
+                self.write_operand(&utof.dst, ImmediateFormat::Float);
+                write!(self.out, ", ").unwrap();
+                self.write_operand(&utof.src, ImmediateFormat::UnsignedInt);
+                writeln!(self.out, "").unwrap();
             }
             Ftou(ftou) => {
                 self.write_instruction(opcode, offset, "ftou");
-                self.write_operands(&[ftou.dst, ftou.src]);
+                self.write_operands(&[ftou.dst, ftou.src], ImmediateFormat::Float);
             }
             If(i) => {
                 self.begin_instruction(opcode, offset, "if");
                 write!(self.out, "_{}", get_test_boolean_name(opcode.get_test_type())).unwrap();
                 self.end_instruction();
-                self.write_operands(&[i.src]);
+                self.write_operands(&[i.src], ImmediateFormat::Float);
 
                 self.indent += 1;
             }
@@ -646,6 +672,28 @@ impl Consumer for DisasmConsumer {
 
                 writeln!(self.out, "").unwrap();
             }
+            Switch(s) => {
+                self.write_instruction(opcode, offset, "switch");
+                self.write_operands(&[s.src], ImmediateFormat::SignedInt);
+                self.indent += 1;
+            }
+            Case(c) => {
+                self.indent -= 1;
+                self.write_instruction(opcode, offset, "case");
+                self.write_operands(&[c.src], ImmediateFormat::SignedInt);
+                self.indent += 1;
+            }
+            Default => {
+                self.indent -= 1;
+                self.write_instruction(opcode, offset, "default");
+                self.indent += 1;
+                writeln!(self.out, "").unwrap();
+            }
+            EndSwitch => {
+                self.indent -= 1;
+                self.write_instruction(opcode, offset, "endswitch");
+                writeln!(self.out, "").unwrap();
+            }
             Break => {
                 self.write_instruction(opcode, offset, "break");
 
@@ -656,21 +704,211 @@ impl Consumer for DisasmConsumer {
                 write!(self.out, "_{}", get_test_boolean_name(opcode.get_test_type())).unwrap();
                 self.end_instruction();
 
-                self.write_operands(&[breakc.src]);
+                self.write_operands(&[breakc.src], ImmediateFormat::Float);
             }
             Sample(sample) => {
                 self.write_instruction(opcode, offset, "sample");
 
-                self.write_operands(&[sample.dst, sample.src_address, sample.src_resource, sample.src_sampler]);
+                self.write_operands(&[sample.dst, sample.src_address, sample.src_resource, sample.src_sampler], ImmediateFormat::Float);
             }
             SampleL(sample) => {
                 self.write_instruction(opcode, offset, "sample_l");
 
-                self.write_operands(&[sample.dst, sample.src_address, sample.src_resource, sample.src_sampler, sample.src_lod]);
+                self.write_operands(&[sample.dst, sample.src_address, sample.src_resource, sample.src_sampler, sample.src_lod], ImmediateFormat::Float);
             }
             Ret => {
                 self.write_instruction(opcode, offset, "ret");
                 writeln!(self.out, "").unwrap();
+            }
+            Div(div) => {
+                self.write_instruction(opcode, offset, "div");
+                self.write_operands(&[div.dst, div.a, div.b], ImmediateFormat::Float);
+            }
+            Dp2(dp2) => {
+                self.write_instruction(opcode, offset, "dp2");
+                self.write_operands(&[dp2.dst, dp2.a, dp2.b], ImmediateFormat::Float);
+            }
+            Dp3(dp3) => {
+                self.write_instruction(opcode, offset, "dp3");
+                self.write_operands(&[dp3.dst, dp3.a, dp3.b], ImmediateFormat::Float);
+            }
+            Dp4(dp4) => {
+                self.write_instruction(opcode, offset, "dp4");
+                self.write_operands(&[dp4.dst, dp4.a, dp4.b], ImmediateFormat::Float);
+            }
+            Frc(frc) => {
+                self.write_instruction(opcode, offset, "frc");
+                self.write_operands(&[frc.dst, frc.src], ImmediateFormat::Float);
+            }
+            Ftoi(ftoi) => {
+                self.write_instruction(opcode, offset, "ftoi");
+                self.write_operands(&[ftoi.dst, ftoi.src], ImmediateFormat::Float);
+            }
+            Iadd(iadd) => {
+                self.write_instruction(opcode, offset, "iadd");
+                self.write_operands(&[iadd.dst, iadd.a, iadd.b], ImmediateFormat::SignedInt);
+            }
+            Ieq(ieq) => {
+                self.write_instruction(opcode, offset, "ieq");
+                self.write_operands(&[ieq.dst, ieq.a, ieq.b], ImmediateFormat::SignedInt);
+            }
+            Ige(ige) => {
+                self.write_instruction(opcode, offset, "ige");
+                self.write_operands(&[ige.dst, ige.a, ige.b], ImmediateFormat::SignedInt);
+            }
+            Ilt(ilt) => {
+                self.write_instruction(opcode, offset, "ilt");
+                self.write_operands(&[ilt.dst, ilt.a, ilt.b], ImmediateFormat::SignedInt);
+            }
+            Ine(ine) => {
+                self.write_instruction(opcode, offset, "ine");
+                self.write_operands(&[ine.dst, ine.a, ine.b], ImmediateFormat::SignedInt);
+            }
+            Ld(ld) => {
+                self.write_instruction(opcode, offset, "ld");
+                self.write_operands(&[ld.dst, ld.src_address, ld.src_resource], ImmediateFormat::Float);
+            }
+            DclInputSgv(sgv) => {
+                self.write_instruction(opcode, offset, "dcl_input_sgv");
+                self.write_operands(&[sgv.operand, sgv.operand_2], ImmediateFormat::Float);
+            }
+            Imul(imul) => {
+                self.write_instruction(opcode, offset, "imul");
+                self.write_operands(&[imul.dst_hi, imul.dst_lo, imul.a, imul.b], ImmediateFormat::SignedInt);
+            }
+            Ishl(ishl) => {
+                self.write_instruction(opcode, offset, "ishl");
+                self.write_operands(&[ishl.dst, ishl.a, ishl.b], ImmediateFormat::SignedInt);
+            }
+            Ishr(ishr) => {
+                self.write_instruction(opcode, offset, "ishr");
+                self.write_operands(&[ishr.dst, ishr.a, ishr.b], ImmediateFormat::SignedInt);
+            }
+            LdMs(ldms) => {
+                self.write_instruction(opcode, offset, "ld_ms");
+                self.write_operands(&[ldms.dst, ldms.src_address, ldms.src_resource, ldms.sample_index], ImmediateFormat::Float);
+            }
+            Lt(lt) => {
+                self.write_instruction(opcode, offset, "lt");
+                self.write_operands(&[lt.dst, lt.a, lt.b], ImmediateFormat::Float);
+            }
+            Ge(ge) => {
+                self.write_instruction(opcode, offset, "ge");
+                self.write_operands(&[ge.dst, ge.a, ge.b], ImmediateFormat::Float);
+            }
+            Eq(eq) => {
+                self.write_instruction(opcode, offset, "eq");
+                self.write_operands(&[eq.dst, eq.a, eq.b], ImmediateFormat::Float);
+            }
+            Ne(ne) => {
+                self.write_instruction(opcode, offset, "ne");
+                self.write_operands(&[ne.dst, ne.a, ne.b], ImmediateFormat::Float);
+            }
+            Movc(movc) => {
+                self.write_instruction(opcode, offset, "movc");
+                self.write_operands(&[movc.dst, movc.condition, movc.src_true, movc.src_false], ImmediateFormat::Float);
+            }
+            Or(or) => {
+                self.write_instruction(opcode, offset, "or");
+                self.write_operands(&[or.dst, or.a, or.b], ImmediateFormat::Hex);
+            }
+            Xor(xor) => {
+                self.write_instruction(opcode, offset, "xor");
+                self.write_operands(&[xor.dst, xor.a, xor.b], ImmediateFormat::Hex);
+            }
+            Not(not) => {
+                self.write_instruction(opcode, offset, "not");
+                self.write_operands(&[not.dst, not.src], ImmediateFormat::Hex);
+            }
+            Sqrt(sqrt) => {
+                self.write_instruction(opcode, offset, "sqrt");
+                self.write_operands(&[sqrt.dst, sqrt.src], ImmediateFormat::Float);
+            }
+            Rsq(rsq) => {
+                self.write_instruction(opcode, offset, "rsq");
+                self.write_operands(&[rsq.dst, rsq.src], ImmediateFormat::Float);
+            }
+            Min(min) => {
+                self.write_instruction(opcode, offset, "min");
+                self.write_operands(&[min.dst, min.a, min.b], ImmediateFormat::Float);
+            }
+            Max(max) => {
+                self.write_instruction(opcode, offset, "max");
+                self.write_operands(&[max.dst, max.a, max.b], ImmediateFormat::Float);
+            }
+            RoundNe(round) => {
+                self.write_instruction(opcode, offset, "round_ne");
+                self.write_operands(&[round.dst, round.src], ImmediateFormat::Float);
+            }
+            RoundNi(round) => {
+                self.write_instruction(opcode, offset, "round_ni");
+                self.write_operands(&[round.dst, round.src], ImmediateFormat::Float);
+            }
+            RoundPi(round) => {
+                self.write_instruction(opcode, offset, "round_pi");
+                self.write_operands(&[round.dst, round.src], ImmediateFormat::Float);
+            }
+            RoundZ(round) => {
+                self.write_instruction(opcode, offset, "round_z");
+                self.write_operands(&[round.dst, round.src], ImmediateFormat::Float);
+            }
+            Sincos(sincos) => {
+                self.write_instruction(opcode, offset, "sincos");
+                self.write_operands(&[sincos.dst_sin, sincos.dst_cos, sincos.src], ImmediateFormat::Float);
+            }
+            Exp(exp) => {
+                self.write_instruction(opcode, offset, "exp");
+                self.write_operands(&[exp.dst, exp.src], ImmediateFormat::Float);
+            }
+            Log(log) => {
+                self.write_instruction(opcode, offset, "log");
+                self.write_operands(&[log.dst, log.src], ImmediateFormat::Float);
+            }
+            DerivRtx(deriv) => {
+                self.write_instruction(opcode, offset, "deriv_rtx");
+                self.write_operands(&[deriv.dst, deriv.src], ImmediateFormat::Float);
+            }
+            DerivRty(deriv) => {
+                self.write_instruction(opcode, offset, "deriv_rty");
+                self.write_operands(&[deriv.dst, deriv.src], ImmediateFormat::Float);
+            }
+            Discard(discard) => {
+                self.begin_instruction(opcode, offset, "discard");
+                write!(self.out, "_{}", get_test_boolean_name(opcode.get_test_type())).unwrap();
+                self.end_instruction();
+                self.write_operands(&[discard.src], ImmediateFormat::Float);
+            }
+            Imad(imad) => {
+                self.write_instruction(opcode, offset, "imad");
+                self.write_operands(&[imad.dst, imad.a, imad.b, imad.c], ImmediateFormat::SignedInt);
+            }
+            Rcp(rcp) => {
+                self.write_instruction(opcode, offset, "rcp");
+                self.write_operands(&[rcp.dst, rcp.src], ImmediateFormat::Float);
+            }
+            DerivRtxCoarse(deriv) => {
+                self.write_instruction(opcode, offset, "deriv_rtx_coarse");
+                self.write_operands(&[deriv.dst, deriv.src], ImmediateFormat::Float);
+            }
+            DerivRtyCoarse(deriv) => {
+                self.write_instruction(opcode, offset, "deriv_rty_coarse");
+                self.write_operands(&[deriv.dst, deriv.src], ImmediateFormat::Float);
+            }
+            DerivRtxFine(deriv) => {
+                self.write_instruction(opcode, offset, "deriv_rtx_fine");
+                self.write_operands(&[deriv.dst, deriv.src], ImmediateFormat::Float);
+            }
+            DerivRtyFine(deriv) => {
+                self.write_instruction(opcode, offset, "deriv_rty_fine");
+                self.write_operands(&[deriv.dst, deriv.src], ImmediateFormat::Float);
+            }
+            DclResourceStructured(res) => {
+                self.write_instruction(opcode, offset, "dcl_resource_structured");
+                self.write_operands(&[res.operand], ImmediateFormat::Float);
+            }
+            LdStructured(ld) => {
+                self.write_instruction(opcode, offset, "ld_structured");
+                self.write_operands(&[ld.dst, ld.src_address, ld.src_byte_offset, ld.src_resource], ImmediateFormat::Float);
             }
             _ => {
                 println!("  {:?}", instruction);

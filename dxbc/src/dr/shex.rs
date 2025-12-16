@@ -1199,6 +1199,16 @@ pub struct If<'a> {
 }
 
 #[derive(Debug)]
+pub struct Switch<'a> {
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Case<'a> {
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
 pub struct SampleL<'a> {
     pub dst: OperandToken0<'a>,
     pub src_address: OperandToken0<'a>,
@@ -1213,6 +1223,288 @@ pub struct Sample<'a> {
     pub src_address: OperandToken0<'a>,
     pub src_resource: OperandToken0<'a>,
     pub src_sampler: OperandToken0<'a>,
+}
+
+// Additional arithmetic/logic instructions
+#[derive(Debug)]
+pub struct Div<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Dp2<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Dp3<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Dp4<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Frc<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ftoi<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Iadd<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ieq<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ige<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ilt<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ine<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ld<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src_address: OperandToken0<'a>,
+    pub src_resource: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct DclInputSgv<'a> {
+    pub operand: OperandToken0<'a>,
+    pub operand_2: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Imul<'a> {
+    pub dst_hi: OperandToken0<'a>,
+    pub dst_lo: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ishl<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ishr<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct LdMs<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src_address: OperandToken0<'a>,
+    pub src_resource: OperandToken0<'a>,
+    pub sample_index: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Lt<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ge<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Eq<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ne<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Movc<'a> {
+    pub dst: OperandToken0<'a>,
+    pub condition: OperandToken0<'a>,
+    pub src_true: OperandToken0<'a>,
+    pub src_false: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Or<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Xor<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Not<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Sqrt<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Rsq<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Min<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Max<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct RoundNe<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct RoundNi<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct RoundPi<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct RoundZ<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Sincos<'a> {
+    pub dst_sin: OperandToken0<'a>,
+    pub dst_cos: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Exp<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Log<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Deriv<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Discard<'a> {
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Imad<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+    pub c: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Rcp<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct DclResourceStructured<'a> {
+    pub operand: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct LdStructured<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src_address: OperandToken0<'a>,
+    pub src_byte_offset: OperandToken0<'a>,
+    pub src_resource: OperandToken0<'a>,
 }
 
 #[repr(C)]
@@ -1276,10 +1568,61 @@ pub enum Operands<'a> {
     EndIf,
     Loop,
     EndLoop,
+    Switch(Switch<'a>),
+    Case(Case<'a>),
+    Default,
+    EndSwitch,
     Break,
     BreakC(BreakC<'a>),
     Sample(Sample<'a>),
     SampleL(SampleL<'a>),
+    Div(Div<'a>),
+    Dp2(Dp2<'a>),
+    Dp3(Dp3<'a>),
+    Dp4(Dp4<'a>),
+    Frc(Frc<'a>),
+    Ftoi(Ftoi<'a>),
+    Iadd(Iadd<'a>),
+    Ieq(Ieq<'a>),
+    Ige(Ige<'a>),
+    Ilt(Ilt<'a>),
+    Ine(Ine<'a>),
+    Ld(Ld<'a>),
+    DclInputSgv(DclInputSgv<'a>),
+    Imul(Imul<'a>),
+    Ishl(Ishl<'a>),
+    Ishr(Ishr<'a>),
+    LdMs(LdMs<'a>),
+    Lt(Lt<'a>),
+    Ge(Ge<'a>),
+    Eq(Eq<'a>),
+    Ne(Ne<'a>),
+    Movc(Movc<'a>),
+    Or(Or<'a>),
+    Xor(Xor<'a>),
+    Not(Not<'a>),
+    Sqrt(Sqrt<'a>),
+    Rsq(Rsq<'a>),
+    Min(Min<'a>),
+    Max(Max<'a>),
+    RoundNe(RoundNe<'a>),
+    RoundNi(RoundNi<'a>),
+    RoundPi(RoundPi<'a>),
+    RoundZ(RoundZ<'a>),
+    Sincos(Sincos<'a>),
+    Exp(Exp<'a>),
+    Log(Log<'a>),
+    DerivRtx(Deriv<'a>),
+    DerivRty(Deriv<'a>),
+    DerivRtxCoarse(Deriv<'a>),
+    DerivRtyCoarse(Deriv<'a>),
+    DerivRtxFine(Deriv<'a>),
+    DerivRtyFine(Deriv<'a>),
+    Discard(Discard<'a>),
+    Imad(Imad<'a>),
+    Rcp(Rcp<'a>),
+    DclResourceStructured(DclResourceStructured<'a>),
+    LdStructured(LdStructured<'a>),
     Ret,
     Unknown
 }
@@ -1442,6 +1785,22 @@ impl<'a> SparseInstruction<'a> {
             D3D10_SB_OPCODE_ENDLOOP => {
                 Operands::EndLoop
             }
+            D3D10_SB_OPCODE_SWITCH => {
+                Operands::Switch(Switch {
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_CASE => {
+                Operands::Case(Case {
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_DEFAULT => {
+                Operands::Default
+            }
+            D3D10_SB_OPCODE_ENDSWITCH => {
+                Operands::EndSwitch
+            }
             D3D10_SB_OPCODE_BREAK => {
                 Operands::Break
             }
@@ -1469,6 +1828,317 @@ impl<'a> SparseInstruction<'a> {
             }
             D3D10_SB_OPCODE_RET => {
                 Operands::Ret
+            }
+            D3D10_SB_OPCODE_DIV => {
+                Operands::Div(Div {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_DP2 => {
+                Operands::Dp2(Dp2 {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_DP3 => {
+                Operands::Dp3(Dp3 {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_DP4 => {
+                Operands::Dp4(Dp4 {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_FRC => {
+                Operands::Frc(Frc {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_FTOI => {
+                Operands::Ftoi(Ftoi {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_IADD => {
+                Operands::Iadd(Iadd {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_IEQ => {
+                Operands::Ieq(Ieq {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_IGE => {
+                Operands::Ige(Ige {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_ILT => {
+                Operands::Ilt(Ilt {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_INE => {
+                Operands::Ine(Ine {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_LD => {
+                Operands::Ld(Ld {
+                    dst: OperandToken0::parse(decoder),
+                    src_address: OperandToken0::parse(decoder),
+                    src_resource: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_DCL_INPUT_SGV => {
+                Operands::DclInputSgv(DclInputSgv {
+                    operand: OperandToken0::parse(decoder),
+                    operand_2: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_IMUL => {
+                Operands::Imul(Imul {
+                    dst_hi: OperandToken0::parse(decoder),
+                    dst_lo: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_ISHL => {
+                Operands::Ishl(Ishl {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_ISHR => {
+                Operands::Ishr(Ishr {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_LD_MS => {
+                Operands::LdMs(LdMs {
+                    dst: OperandToken0::parse(decoder),
+                    src_address: OperandToken0::parse(decoder),
+                    src_resource: OperandToken0::parse(decoder),
+                    sample_index: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_LT => {
+                Operands::Lt(Lt {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_GE => {
+                Operands::Ge(Ge {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_EQ => {
+                Operands::Eq(Eq {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_NE => {
+                Operands::Ne(Ne {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_MOVC => {
+                Operands::Movc(Movc {
+                    dst: OperandToken0::parse(decoder),
+                    condition: OperandToken0::parse(decoder),
+                    src_true: OperandToken0::parse(decoder),
+                    src_false: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_OR => {
+                Operands::Or(Or {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_XOR => {
+                Operands::Xor(Xor {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_NOT => {
+                Operands::Not(Not {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_SQRT => {
+                Operands::Sqrt(Sqrt {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_RSQ => {
+                Operands::Rsq(Rsq {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_MIN => {
+                Operands::Min(Min {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_MAX => {
+                Operands::Max(Max {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_ROUND_NE => {
+                Operands::RoundNe(RoundNe {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_ROUND_NI => {
+                Operands::RoundNi(RoundNi {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_ROUND_PI => {
+                Operands::RoundPi(RoundPi {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_ROUND_Z => {
+                Operands::RoundZ(RoundZ {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_SINCOS => {
+                Operands::Sincos(Sincos {
+                    dst_sin: OperandToken0::parse(decoder),
+                    dst_cos: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_EXP => {
+                Operands::Exp(Exp {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_LOG => {
+                Operands::Log(Log {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_DERIV_RTX => {
+                Operands::DerivRtx(Deriv {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_DERIV_RTY => {
+                Operands::DerivRty(Deriv {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_DISCARD => {
+                Operands::Discard(Discard {
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_IMAD => {
+                Operands::Imad(Imad {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                    c: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_RCP => {
+                Operands::Rcp(Rcp {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_DERIV_RTX_COARSE => {
+                Operands::DerivRtxCoarse(Deriv {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_DERIV_RTY_COARSE => {
+                Operands::DerivRtyCoarse(Deriv {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_DERIV_RTX_FINE => {
+                Operands::DerivRtxFine(Deriv {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_DERIV_RTY_FINE => {
+                Operands::DerivRtyFine(Deriv {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_DCL_RESOURCE_STRUCTURED => {
+                Operands::DclResourceStructured(DclResourceStructured {
+                    operand: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_LD_STRUCTURED => {
+                Operands::LdStructured(LdStructured {
+                    dst: OperandToken0::parse(decoder),
+                    src_address: OperandToken0::parse(decoder),
+                    src_byte_offset: OperandToken0::parse(decoder),
+                    src_resource: OperandToken0::parse(decoder),
+                })
             }
             _ => {
                 if len > 1 {
