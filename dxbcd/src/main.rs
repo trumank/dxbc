@@ -6,6 +6,8 @@ use dxbc::dr::shex::*;
 use dxbc::binary::*;
 
 use std::mem;
+use std::env;
+use std::fs;
 
 struct DisasmConsumer {
     out: Box<term::StdoutTerminal>,
@@ -682,14 +684,20 @@ impl Consumer for DisasmConsumer {
 }
 
 fn main() {
-    let mut shader_bytes = include_bytes!("..\\assembled.dxbc");
+    let args: Vec<String> = env::args().collect();
+
+    let shader_bytes: Vec<u8> = if args.len() > 1 {
+        fs::read(&args[1]).expect("Failed to read file")
+    } else {
+        include_bytes!("../assembled.dxbc").to_vec()
+    };
 
     let start = 0x4;
     println!("Real Checksum: {:?}", unsafe { ::std::slice::from_raw_parts(&shader_bytes[start..(start+16)] as *const _ as *const u32, 4) });
-    println!("???? Checksum: {:?}", dxbc::checksum(shader_bytes));
+    println!("???? Checksum: {:?}", dxbc::checksum(&shader_bytes));
 
     let mut consumer = DisasmConsumer::new();
-    let mut parser = Parser::new(shader_bytes, &mut consumer);
+    let mut parser = Parser::new(&shader_bytes, &mut consumer);
 
     parser.parse().unwrap();
 }
