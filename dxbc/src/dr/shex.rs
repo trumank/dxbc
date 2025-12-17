@@ -640,6 +640,10 @@ impl<'a> OperandToken0<'a> {
         len
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub fn get_extended_operand(&self) -> Option<OperandToken1<'a>> {
         if self.is_extended() {
             Some(OperandToken1 {
@@ -1764,7 +1768,7 @@ pub struct ShexHeader {
 }
 
 impl ShexHeader {
-    pub fn parse<'b>(decoder: &'b mut decoder::Decoder) -> Result<Self, State> {
+    pub fn parse(decoder: &mut decoder::Decoder) -> Result<Self, State> {
         let version = decoder.read_u8();
         let minor = version & 0x0f;
         let major = version >> 0x4;

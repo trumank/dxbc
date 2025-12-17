@@ -3,7 +3,7 @@
 //! ## Example
 //!
 //! ```
-//! let digest = md5::compute(b"abcdefghijklmnopqrstuvwxyz");
+//! let digest = dxbc::md5::compute(b"abcdefghijklmnopqrstuvwxyz");
 //! assert_eq!(format!("{:x}", digest), "c3fcd3d76192e4007dfb496cca67e13b");
 //! ```
 //!
@@ -94,6 +94,12 @@ pub const PADDING: [u8; 64] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
+impl Default for Context {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Context {
     /// Create a context for computing a digest.
     #[inline]
@@ -112,10 +118,11 @@ impl Context {
 
         let data = data.as_ref();
         let length = data.len() as u32;
-        if (self.handled[0] + (length << 3)) < self.handled[0] {
+        let (new_handled, overflowed) = self.handled[0].overflowing_add(length << 3);
+        if overflowed {
             self.handled[1] += 1;
         }
-        self.handled[0] += length << 3;
+        self.handled[0] = new_handled;
         self.handled[1] += length >> 29;
 
         for &value in data {
@@ -124,13 +131,12 @@ impl Context {
             if k != 0x40 {
                 continue;
             }
-            let mut j = 0;
-            for i in 0..16 {
-                input[i] = ((self.input[j + 3] as u32) << 24) |
-                           ((self.input[j + 2] as u32) << 16) |
-                           ((self.input[j + 1] as u32) <<  8) |
-                           ((self.input[j    ] as u32)      );
-                j += 4;
+            for (i, slot) in input.iter_mut().enumerate() {
+                let j = i * 4;
+                *slot = ((self.input[j + 3] as u32) << 24) |
+                        ((self.input[j + 2] as u32) << 16) |
+                        ((self.input[j + 1] as u32) <<  8) |
+                        (self.input[j] as u32);
             }
             transform(&mut self.buffer, &input);
             k = 0;
@@ -147,13 +153,12 @@ impl Context {
 
         self.consume(&PADDING[..(if k < 56 { 56 - k } else { 120 - k })]);
 
-        let mut j = 0;
-        for i in 0..14 {
-            input[i] = ((self.input[j + 3] as u32) << 24) |
-                       ((self.input[j + 2] as u32) << 16) |
-                       ((self.input[j + 1] as u32) <<  8) |
-                       ((self.input[j    ] as u32)      );
-            j += 4;
+        for (i, slot) in input.iter_mut().take(14).enumerate() {
+            let j = i * 4;
+            *slot = ((self.input[j + 3] as u32) << 24) |
+                    ((self.input[j + 2] as u32) << 16) |
+                    ((self.input[j + 1] as u32) <<  8) |
+                    (self.input[j] as u32);
         }
         transform(&mut self.buffer, &input);
 
@@ -161,7 +166,7 @@ impl Context {
 
         let mut j = 0;
         for i in 0..4 {
-            digest[j    ] = ((self.buffer[i]      ) & 0xFF) as u8;
+            digest[j    ] = (self.buffer[i] & 0xFF) as u8;
             digest[j + 1] = ((self.buffer[i] >>  8) & 0xFF) as u8;
             digest[j + 2] = ((self.buffer[i] >> 16) & 0xFF) as u8;
             digest[j + 3] = ((self.buffer[i] >> 24) & 0xFF) as u8;
@@ -214,7 +219,7 @@ pub fn transform(buffer: &mut [u32; 4], input: &[u32; 16]) {
         ($a:expr, $b:expr) => ($a.wrapping_add($b));
     );
     macro_rules! rotate(
-        ($x:expr, $n:expr) => (($x << $n) | ($x >> (32 - $n)));
+        ($x:expr, $n:expr) => ($x.rotate_left($n));
     );
 
     {

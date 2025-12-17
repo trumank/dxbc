@@ -21,8 +21,6 @@ impl fmt::Display for Error {
 
 impl error::Error for Error {
     fn description(&self) -> &str {
-        match *self {
-            _ => "unknown operand value for the given kind",
-        }
+        "unknown operand value for the given kind"
     }
 }

@@ -28,6 +28,12 @@ pub struct DxbcModule {
     pub dwords: Vec<u32>,
 }
 
+impl Default for DxbcModule {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DxbcModule {
     pub fn new() -> Self {
         DxbcModule {
@@ -60,11 +66,11 @@ impl DxbcModule {
 
         // NOTE: fxc pads with 0xABAB.. pattern
         for chunk in text.as_bytes().chunks(4) {
-            let data = match chunk {
-                &[d, c, b, a] => ((a as u32) << 24) | ((b as u32) << 16) | ((c as u32) << 8) | d as u32,
-                &[c, b, a] => ((a as u32) << 16) | ((b as u32) << 8) | (c as u32),
-                &[b, a] => ((a as u32) << 8) | (b as u32),
-                &[a] => a as u32,
+            let data = match *chunk {
+                [d, c, b, a] => ((a as u32) << 24) | ((b as u32) << 16) | ((c as u32) << 8) | d as u32,
+                [c, b, a] => ((a as u32) << 16) | ((b as u32) << 8) | (c as u32),
+                [b, a] => ((a as u32) << 8) | (b as u32),
+                [a] => a as u32,
                 _ => unreachable!()
             };
 
@@ -244,12 +250,12 @@ impl DxbcModule {
             ENCODE_D3D10_SB_TOKENIZED_INSTRUCTION_LENGTH(instruction_len) |
             ENCODE_D3D10_SB_INSTRUCTION_SATURATE(saturated as u32);
 
-        if extended.len() != 0 {
+        if !extended.is_empty() {
             opcode |= ENCODE_D3D10_SB_OPCODE_EXTENDED(1);
         }
 
         if let Some(test) = test {
-            opcode |= ENCODE_D3D10_SB_INSTRUCTION_TEST_BOOLEAN(test as u32);
+            opcode |= ENCODE_D3D10_SB_INSTRUCTION_TEST_BOOLEAN(test);
         }
 
         self.write_u32(opcode);
@@ -369,24 +375,24 @@ impl DxbcModule {
         }
 
         for imm in immediates {
-            let relative = match imm {
-                &Immediate::U32(val) => {
+            let relative = match *imm {
+                Immediate::U32(val) => {
                     self.write_u32(val);
                     None
                 }
-                &Immediate::U64(val) => {
+                Immediate::U64(val) => {
                     // TODO: u64
                     self.write_u32(val as u32);
                     None
                 }
-                &Immediate::Relative(ref rel) => {
+                Immediate::Relative(ref rel) => {
                     Some(rel)
                 }
-                &Immediate::U32Relative(val, ref rel) => {
+                Immediate::U32Relative(val, ref rel) => {
                     self.write_u32(val);
                     Some(rel)
                 }
-                &Immediate::U64Relative(val, ref rel) => {
+                Immediate::U64Relative(val, ref rel) => {
                     // TODO: u64
                     self.write_u32(val as u32);
                     Some(rel)
@@ -408,6 +414,12 @@ impl DxbcModule {
                 self.dwords.len() * mem::size_of::<u32>(),
             )
         }
+    }
+}
+
+impl<'a> Default for Builder<'a> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -462,7 +474,7 @@ impl<'a> Builder<'a> {
         let size_pos = module.position();
         module.write_u32(0);
 
-        let mut chunk_count = 4;
+        let chunk_count = 4;
         module.write_u32(chunk_count);
         let chunk_count_pos = module.position();
         for _ in 0..chunk_count {
@@ -655,7 +667,6 @@ impl Instruction {
             Instruction::DclInput { .. } |
             Instruction::DclTemps { .. } |
             Instruction::Ret => { module.write_opcode(opcode, 0, None, false, &[]); }
-            _ => {}
         }
 
     }
@@ -672,14 +683,14 @@ impl Instruction {
                 a.encode(module);
                 b.encode(module);
             }
-            &Instruction::DclTemps { count: val } => {
-                module.write_u32(val)
+            Instruction::DclTemps { count: val } => {
+                module.write_u32(*val)
             }
-            &Instruction::DclOutputSiv { ref register, semantic } => {
+            Instruction::DclOutputSiv { register, semantic } => {
                 register.encode(module);
-                module.write_u32(semantic as u32)
+                module.write_u32(*semantic as u32)
             }
-            &Instruction::DclInput { ref register } => {
+            Instruction::DclInput { register } => {
                 register.encode(module);
             }
             _ => {}
@@ -723,33 +734,33 @@ impl Operand {
     }
 
     fn encode(&self, module: &mut DxbcModule) {
-        match &self.ty {
-            &OperandType::Register(reg) => {
+        match self.ty {
+            OperandType::Register(reg) => {
                 module.write_operand(D3D10_SB_OPERAND_TYPE_TEMP, self.modifiers, self.component_mode, &[Immediate::U32(reg)])
             },
-            &OperandType::Input(reg) => {
+            OperandType::Input(reg) => {
                 module.write_operand(D3D10_SB_OPERAND_TYPE_INPUT, self.modifiers, self.component_mode, &[Immediate::U32(reg)])
             },
-            &OperandType::Output(reg) => {
+            OperandType::Output(reg) => {
                 module.write_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, self.modifiers, self.component_mode, &[Immediate::U32(reg)])
             },
-            OperandType::Imm32(imm) => {},
-            OperandType::Imm32x2(imm0, imm1) => {},
-            OperandType::Imm32x3(imm0, imm1, imm2) => {},
-            OperandType::Imm32x4(imm0, imm1, imm2, imm3) => {},
-            OperandType::Resource(reg) => {},
-            OperandType::Sampler(reg) => {},
-            OperandType::IndexableRegister(reg, index) => {},
-            OperandType::ConstantBuffer(reg, index) => {},
-            OperandType::CustomData(data) => {},
+            OperandType::Imm32(_imm) => {},
+            OperandType::Imm32x2(_imm0, _imm1) => {},
+            OperandType::Imm32x3(_imm0, _imm1, _imm2) => {},
+            OperandType::Imm32x4(_imm0, _imm1, _imm2, _imm3) => {},
+            OperandType::Resource(_reg) => {},
+            OperandType::Sampler(_reg) => {},
+            OperandType::IndexableRegister(_reg, ref _index) => {},
+            OperandType::ConstantBuffer(_reg, ref _index) => {},
+            OperandType::CustomData(ref _data) => {},
         }
     }
 
     fn get_type(&self) -> u32 {
-        match &self.ty {
-            &OperandType::Register(..) => D3D10_SB_OPERAND_TYPE_TEMP,
-            &OperandType::Input(..) => D3D10_SB_OPERAND_TYPE_INPUT,
-            &OperandType::Output(..) => D3D10_SB_OPERAND_TYPE_OUTPUT,
+        match self.ty {
+            OperandType::Register(..) => D3D10_SB_OPERAND_TYPE_TEMP,
+            OperandType::Input(..) => D3D10_SB_OPERAND_TYPE_INPUT,
+            OperandType::Output(..) => D3D10_SB_OPERAND_TYPE_OUTPUT,
             _ => 100000,
         }
     }
@@ -757,6 +768,12 @@ impl Operand {
 
 pub struct ShexChunk {
     instructions: Vec<Instruction>,
+}
+
+impl Default for ShexChunk {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ShexChunk {

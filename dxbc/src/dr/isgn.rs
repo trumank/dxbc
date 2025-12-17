@@ -14,7 +14,7 @@ pub enum RegisterComponentType {
 impl RegisterComponentType {
     pub fn from_word(word: u32) -> Self {
         match word {
-            0..=3 => unsafe { mem::transmute(word) },
+            0..=3 => unsafe { mem::transmute::<u32, Self>(word) },
             _ => unreachable!()
         }
     }
@@ -51,7 +51,7 @@ impl SemanticName {
     pub fn from_word(word: u32) -> Self {
         match word {
             0..=16 |
-            64..=68 => unsafe { mem::transmute(word) },
+            64..=68 => unsafe { mem::transmute::<u32, Self>(word) },
             _ => unreachable!()
         }
     }
@@ -80,7 +80,7 @@ impl InputOutputElement {
         let rw_mask = decoder.read_u8();
         decoder.skip(2);
 
-        let name = decoder.seek(name_offset as usize).string().map_err(|e| State::DecoderError(e))?;
+        let name = decoder.seek(name_offset as usize).string().map_err(State::DecoderError)?;
 
         Ok(Self {
             name,
@@ -101,7 +101,7 @@ pub struct IOsgnChunk {
 }
 
 impl IOsgnChunk {
-    pub fn parse<'b>(decoder: &'b mut decoder::Decoder) -> Result<IOsgnChunk, State> {
+    pub fn parse(decoder: &mut decoder::Decoder) -> Result<IOsgnChunk, State> {
         let element_count = decoder.read_u32();
         let _unknown = decoder.read_u32();
 
@@ -142,7 +142,7 @@ impl Osg5Element {
         let rw_mask = decoder.read_u8();
         decoder.skip(2);
 
-        let name = decoder.seek(name_offset as usize).string().map_err(|e| State::DecoderError(e))?;
+        let name = decoder.seek(name_offset as usize).string().map_err(State::DecoderError)?;
 
         Ok(Self {
             stream,
@@ -164,7 +164,7 @@ pub struct Osg5Chunk {
 }
 
 impl Osg5Chunk {
-    pub fn parse<'b>(decoder: &'b mut decoder::Decoder) -> Result<Osg5Chunk, State> {
+    pub fn parse(decoder: &mut decoder::Decoder) -> Result<Osg5Chunk, State> {
         let element_count = decoder.read_u32();
         let _unknown = decoder.read_u32();
 
@@ -187,7 +187,7 @@ pub struct Sfi0Chunk {
 }
 
 impl Sfi0Chunk {
-    pub fn parse<'b>(decoder: &'b mut decoder::Decoder) -> Result<Sfi0Chunk, State> {
+    pub fn parse(decoder: &mut decoder::Decoder) -> Result<Sfi0Chunk, State> {
         let flags = decoder.read_u32() as u64 | ((decoder.read_u32() as u64) << 32);
         Ok(Sfi0Chunk { flags })
     }

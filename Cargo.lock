@@ -26,7 +26,6 @@ version = "0.1.0"
 dependencies = [
  "bitflags 1.0.3",
  "byteorder",
- "md5",
  "term",
 ]
 
@@ -49,12 +48,6 @@ dependencies = [
  "rspirv",
  "spirv",
 ]
-
-[[package]]
-name = "md5"
-version = "0.3.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79c56d6a0b07f9e19282511c83fc5b086364cbae4ba8c7d5f190c3d9b0425a48"
 
 [[package]]
 name = "pretty-hex"
