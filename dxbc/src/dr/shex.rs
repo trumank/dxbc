@@ -1507,6 +1507,114 @@ pub struct LdStructured<'a> {
     pub src_resource: OperandToken0<'a>,
 }
 
+#[derive(Debug)]
+pub struct SampleB<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src_address: OperandToken0<'a>,
+    pub src_resource: OperandToken0<'a>,
+    pub src_sampler: OperandToken0<'a>,
+    pub src_bias: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ult<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Uge<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ushr<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Bfi<'a> {
+    pub dst: OperandToken0<'a>,
+    pub width: OperandToken0<'a>,
+    pub offset: OperandToken0<'a>,
+    pub src0: OperandToken0<'a>,
+    pub src1: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct DclThreadGroup {
+    pub x: u32,
+    pub y: u32,
+    pub z: u32,
+}
+
+#[derive(Debug)]
+pub struct DclUavTyped<'a> {
+    pub operand: OperandToken0<'a>,
+    pub return_type: ResourceReturnTypeToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct DclTgsmStructured<'a> {
+    pub operand: OperandToken0<'a>,
+    pub stride: u32,
+    pub count: u32,
+}
+
+#[derive(Debug)]
+pub struct LdUavTyped<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src_address: OperandToken0<'a>,
+    pub src_uav: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct StoreUavTyped<'a> {
+    pub dst_uav: OperandToken0<'a>,
+    pub dst_address: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct LdRaw<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src_byte_offset: OperandToken0<'a>,
+    pub src_resource: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct StoreRaw<'a> {
+    pub dst_resource: OperandToken0<'a>,
+    pub dst_byte_offset: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct StoreStructured<'a> {
+    pub dst: OperandToken0<'a>,
+    pub dst_address: OperandToken0<'a>,
+    pub dst_byte_offset: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct ImmAtomicIadd<'a> {
+    pub dst: OperandToken0<'a>,
+    pub dst_uav: OperandToken0<'a>,
+    pub dst_address: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Sync {
+    pub flags: u32,
+}
+
 #[repr(C)]
 #[derive(Debug)]
 pub struct ShexHeader {
@@ -1623,6 +1731,21 @@ pub enum Operands<'a> {
     Rcp(Rcp<'a>),
     DclResourceStructured(DclResourceStructured<'a>),
     LdStructured(LdStructured<'a>),
+    SampleB(SampleB<'a>),
+    Ult(Ult<'a>),
+    Uge(Uge<'a>),
+    Ushr(Ushr<'a>),
+    Bfi(Bfi<'a>),
+    DclThreadGroup(DclThreadGroup),
+    DclUavTyped(DclUavTyped<'a>),
+    DclTgsmStructured(DclTgsmStructured<'a>),
+    LdUavTyped(LdUavTyped<'a>),
+    StoreUavTyped(StoreUavTyped<'a>),
+    LdRaw(LdRaw<'a>),
+    StoreRaw(StoreRaw<'a>),
+    StoreStructured(StoreStructured<'a>),
+    ImmAtomicIadd(ImmAtomicIadd<'a>),
+    Sync(Sync),
     Ret,
     Unknown
 }
@@ -2138,6 +2261,114 @@ impl<'a> SparseInstruction<'a> {
                     src_address: OperandToken0::parse(decoder),
                     src_byte_offset: OperandToken0::parse(decoder),
                     src_resource: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_SAMPLE_B => {
+                Operands::SampleB(SampleB {
+                    dst: OperandToken0::parse(decoder),
+                    src_address: OperandToken0::parse(decoder),
+                    src_resource: OperandToken0::parse(decoder),
+                    src_sampler: OperandToken0::parse(decoder),
+                    src_bias: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_ULT => {
+                Operands::Ult(Ult {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_UGE => {
+                Operands::Uge(Uge {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_USHR => {
+                Operands::Ushr(Ushr {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_BFI => {
+                Operands::Bfi(Bfi {
+                    dst: OperandToken0::parse(decoder),
+                    width: OperandToken0::parse(decoder),
+                    offset: OperandToken0::parse(decoder),
+                    src0: OperandToken0::parse(decoder),
+                    src1: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_DCL_THREAD_GROUP => {
+                Operands::DclThreadGroup(DclThreadGroup {
+                    x: decoder.read_u32(),
+                    y: decoder.read_u32(),
+                    z: decoder.read_u32(),
+                })
+            }
+            D3D11_SB_OPCODE_DCL_UNORDERED_ACCESS_VIEW_TYPED => {
+                Operands::DclUavTyped(DclUavTyped {
+                    operand: OperandToken0::parse(decoder),
+                    return_type: ResourceReturnTypeToken0::from_word(decoder.read_u32_address()),
+                })
+            }
+            D3D11_SB_OPCODE_DCL_THREAD_GROUP_SHARED_MEMORY_STRUCTURED => {
+                Operands::DclTgsmStructured(DclTgsmStructured {
+                    operand: OperandToken0::parse(decoder),
+                    stride: decoder.read_u32(),
+                    count: decoder.read_u32(),
+                })
+            }
+            D3D11_SB_OPCODE_LD_UAV_TYPED => {
+                Operands::LdUavTyped(LdUavTyped {
+                    dst: OperandToken0::parse(decoder),
+                    src_address: OperandToken0::parse(decoder),
+                    src_uav: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_STORE_UAV_TYPED => {
+                Operands::StoreUavTyped(StoreUavTyped {
+                    dst_uav: OperandToken0::parse(decoder),
+                    dst_address: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_LD_RAW => {
+                Operands::LdRaw(LdRaw {
+                    dst: OperandToken0::parse(decoder),
+                    src_byte_offset: OperandToken0::parse(decoder),
+                    src_resource: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_STORE_RAW => {
+                Operands::StoreRaw(StoreRaw {
+                    dst_resource: OperandToken0::parse(decoder),
+                    dst_byte_offset: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_STORE_STRUCTURED => {
+                Operands::StoreStructured(StoreStructured {
+                    dst: OperandToken0::parse(decoder),
+                    dst_address: OperandToken0::parse(decoder),
+                    dst_byte_offset: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_IMM_ATOMIC_IADD => {
+                Operands::ImmAtomicIadd(ImmAtomicIadd {
+                    dst: OperandToken0::parse(decoder),
+                    dst_uav: OperandToken0::parse(decoder),
+                    dst_address: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_SYNC => {
+                Operands::Sync(Sync {
+                    flags: unsafe { *opcode.word },
                 })
             }
             _ => {

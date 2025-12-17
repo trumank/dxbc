@@ -910,6 +910,85 @@ impl Consumer for DisasmConsumer {
                 self.write_instruction(opcode, offset, "ld_structured");
                 self.write_operands(&[ld.dst, ld.src_address, ld.src_byte_offset, ld.src_resource], ImmediateFormat::Float);
             }
+            SampleB(sample) => {
+                self.write_instruction(opcode, offset, "sample_b");
+                self.write_operands(&[sample.dst, sample.src_address, sample.src_resource, sample.src_sampler, sample.src_bias], ImmediateFormat::Float);
+            }
+            Ult(ult) => {
+                self.write_instruction(opcode, offset, "ult");
+                self.write_operands(&[ult.dst, ult.a, ult.b], ImmediateFormat::UnsignedInt);
+            }
+            Uge(uge) => {
+                self.write_instruction(opcode, offset, "uge");
+                self.write_operands(&[uge.dst, uge.a, uge.b], ImmediateFormat::UnsignedInt);
+            }
+            Ushr(ushr) => {
+                self.write_instruction(opcode, offset, "ushr");
+                self.write_operands(&[ushr.dst, ushr.a, ushr.b], ImmediateFormat::UnsignedInt);
+            }
+            Bfi(bfi) => {
+                self.write_instruction(opcode, offset, "bfi");
+                self.write_operands(&[bfi.dst, bfi.width, bfi.offset, bfi.src0, bfi.src1], ImmediateFormat::Hex);
+            }
+            DclThreadGroup(tg) => {
+                self.write_instruction(opcode, offset, "dcl_thread_group");
+                writeln!(self.out, "{}, {}, {}", tg.x, tg.y, tg.z).unwrap();
+            }
+            DclUavTyped(uav) => {
+                self.begin_instruction(opcode, offset, "dcl_uav_typed");
+                write!(self.out, "{}", match opcode.get_resource_dimension() {
+                    ResourceDimension::Texture1D => "_texture1d",
+                    ResourceDimension::Texture2D => "_texture2d",
+                    ResourceDimension::Texture3D => "_texture3d",
+                    ResourceDimension::TextureCube => "_texturecube",
+                    ResourceDimension::Texture2DMS => "_texture2dms",
+                    ResourceDimension::Buffer => "_buffer",
+                    _ => "",
+                }).unwrap();
+                self.end_instruction();
+                self.write_resource_return_type(opcode, uav.return_type);
+                self.write_operand(&uav.operand, ImmediateFormat::Float);
+                writeln!(self.out, "").unwrap();
+            }
+            DclTgsmStructured(tgsm) => {
+                self.write_instruction(opcode, offset, "dcl_tgsm_structured");
+                self.write_operand(&tgsm.operand, ImmediateFormat::UnsignedInt);
+                writeln!(self.out, ", {}, {}", tgsm.stride, tgsm.count).unwrap();
+            }
+            LdUavTyped(ld) => {
+                self.write_instruction(opcode, offset, "ld_uav_typed");
+                self.write_operands(&[ld.dst, ld.src_address, ld.src_uav], ImmediateFormat::Float);
+            }
+            StoreUavTyped(store) => {
+                self.write_instruction(opcode, offset, "store_uav_typed");
+                self.write_operands(&[store.dst_uav, store.dst_address, store.src], ImmediateFormat::Float);
+            }
+            LdRaw(ld) => {
+                self.write_instruction(opcode, offset, "ld_raw");
+                self.write_operands(&[ld.dst, ld.src_byte_offset, ld.src_resource], ImmediateFormat::Float);
+            }
+            StoreRaw(store) => {
+                self.write_instruction(opcode, offset, "store_raw");
+                self.write_operands(&[store.dst_resource, store.dst_byte_offset, store.src], ImmediateFormat::Float);
+            }
+            StoreStructured(store) => {
+                self.write_instruction(opcode, offset, "store_structured");
+                self.write_operands(&[store.dst, store.dst_address, store.dst_byte_offset, store.src], ImmediateFormat::Float);
+            }
+            ImmAtomicIadd(atomic) => {
+                self.write_instruction(opcode, offset, "imm_atomic_iadd");
+                self.write_operands(&[atomic.dst, atomic.dst_uav, atomic.dst_address, atomic.src], ImmediateFormat::SignedInt);
+            }
+            Sync(sync) => {
+                self.write_instruction(opcode, offset, "sync");
+                // Parse sync flags from the opcode
+                let flags = sync.flags;
+                if (flags >> 11) & 1 != 0 { write!(self.out, "_g").unwrap(); }
+                if (flags >> 12) & 1 != 0 { write!(self.out, "_t").unwrap(); }
+                if (flags >> 13) & 1 != 0 { write!(self.out, "_uglobal").unwrap(); }
+                if (flags >> 14) & 1 != 0 { write!(self.out, "_ugroup").unwrap(); }
+                writeln!(self.out, "").unwrap();
+            }
             _ => {
                 println!("  {:?}", instruction);
             }
