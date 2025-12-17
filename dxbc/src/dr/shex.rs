@@ -1497,6 +1497,7 @@ pub struct Rcp<'a> {
 #[derive(Debug)]
 pub struct DclResourceStructured<'a> {
     pub operand: OperandToken0<'a>,
+    pub stride: u32,
 }
 
 #[derive(Debug)]
@@ -1613,6 +1614,144 @@ pub struct ImmAtomicIadd<'a> {
 #[derive(Debug)]
 pub struct Sync {
     pub flags: u32,
+}
+
+#[derive(Debug)]
+pub struct Imax<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Imin<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct SampleClz<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src_address: OperandToken0<'a>,
+    pub src_resource: OperandToken0<'a>,
+    pub src_sampler: OperandToken0<'a>,
+    pub src_ref_value: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct F32toF16<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct F16toF32<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct EmitStream<'a> {
+    pub stream: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct CutStream<'a> {
+    pub stream: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct DclStream<'a> {
+    pub stream: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct DclGsOutputPrimitiveTopology {
+    pub topology: u32,
+}
+
+#[derive(Debug)]
+pub struct DclGsInputPrimitive {
+    pub primitive: u32,
+}
+
+#[derive(Debug)]
+pub struct DclMaxOutputVertexCount {
+    pub count: u32,
+}
+
+#[derive(Debug)]
+pub struct Call<'a> {
+    pub label: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct CallC<'a> {
+    pub src: OperandToken0<'a>,
+    pub label: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Continue;
+
+#[derive(Debug)]
+pub struct ContinueC<'a> {
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Emit;
+
+#[derive(Debug)]
+pub struct Cut;
+
+#[derive(Debug)]
+pub struct Umax<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Umin<'a> {
+    pub dst: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Ubfe<'a> {
+    pub dst: OperandToken0<'a>,
+    pub width: OperandToken0<'a>,
+    pub offset: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct DclTgsmRaw<'a> {
+    pub operand: OperandToken0<'a>,
+    pub byte_count: u32,
+}
+
+#[derive(Debug)]
+pub struct Ineg<'a> {
+    pub dst: OperandToken0<'a>,
+    pub src: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct Udiv<'a> {
+    pub dst_quotient: OperandToken0<'a>,
+    pub dst_remainder: OperandToken0<'a>,
+    pub a: OperandToken0<'a>,
+    pub b: OperandToken0<'a>,
+}
+
+#[derive(Debug)]
+pub struct CustomData {
+    pub class: u32,
+    pub length: u32,  // in DWORDs, including header
 }
 
 #[repr(C)]
@@ -1746,6 +1885,31 @@ pub enum Operands<'a> {
     StoreStructured(StoreStructured<'a>),
     ImmAtomicIadd(ImmAtomicIadd<'a>),
     Sync(Sync),
+    Imax(Imax<'a>),
+    Imin(Imin<'a>),
+    SampleClz(SampleClz<'a>),
+    F32toF16(F32toF16<'a>),
+    F16toF32(F16toF32<'a>),
+    EmitStream(EmitStream<'a>),
+    CutStream(CutStream<'a>),
+    DclStream(DclStream<'a>),
+    DclGsOutputPrimitiveTopology(DclGsOutputPrimitiveTopology),
+    DclGsInputPrimitive(DclGsInputPrimitive),
+    DclMaxOutputVertexCount(DclMaxOutputVertexCount),
+    HsControlPointPhase,
+    Call(Call<'a>),
+    CallC(CallC<'a>),
+    Continue,
+    ContinueC(ContinueC<'a>),
+    Emit,
+    Cut,
+    Umax(Umax<'a>),
+    Umin(Umin<'a>),
+    Ubfe(Ubfe<'a>),
+    DclTgsmRaw(DclTgsmRaw<'a>),
+    Ineg(Ineg<'a>),
+    Udiv(Udiv<'a>),
+    CustomData(CustomData),
     Ret,
     Unknown
 }
@@ -2253,6 +2417,7 @@ impl<'a> SparseInstruction<'a> {
             D3D11_SB_OPCODE_DCL_RESOURCE_STRUCTURED => {
                 Operands::DclResourceStructured(DclResourceStructured {
                     operand: OperandToken0::parse(decoder),
+                    stride: decoder.read_u32(),
                 })
             }
             D3D11_SB_OPCODE_LD_STRUCTURED => {
@@ -2370,6 +2535,150 @@ impl<'a> SparseInstruction<'a> {
                 Operands::Sync(Sync {
                     flags: unsafe { *opcode.word },
                 })
+            }
+            D3D10_SB_OPCODE_IMAX => {
+                Operands::Imax(Imax {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_IMIN => {
+                Operands::Imin(Imin {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_SAMPLE_C_LZ => {
+                Operands::SampleClz(SampleClz {
+                    dst: OperandToken0::parse(decoder),
+                    src_address: OperandToken0::parse(decoder),
+                    src_resource: OperandToken0::parse(decoder),
+                    src_sampler: OperandToken0::parse(decoder),
+                    src_ref_value: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_DCL_GS_OUTPUT_PRIMITIVE_TOPOLOGY => {
+                Operands::DclGsOutputPrimitiveTopology(DclGsOutputPrimitiveTopology {
+                    topology: DECODE_D3D10_SB_GS_OUTPUT_PRIMITIVE_TOPOLOGY(unsafe { *opcode.word }),
+                })
+            }
+            D3D10_SB_OPCODE_DCL_GS_INPUT_PRIMITIVE => {
+                Operands::DclGsInputPrimitive(DclGsInputPrimitive {
+                    primitive: DECODE_D3D10_SB_GS_INPUT_PRIMITIVE(unsafe { *opcode.word }),
+                })
+            }
+            D3D10_SB_OPCODE_DCL_MAX_OUTPUT_VERTEX_COUNT => {
+                Operands::DclMaxOutputVertexCount(DclMaxOutputVertexCount {
+                    count: decoder.read_u32(),
+                })
+            }
+            D3D11_SB_OPCODE_HS_CONTROL_POINT_PHASE => {
+                Operands::HsControlPointPhase
+            }
+            D3D11_SB_OPCODE_EMIT_STREAM => {
+                Operands::EmitStream(EmitStream {
+                    stream: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_CUT_STREAM => {
+                Operands::CutStream(CutStream {
+                    stream: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_F32TOF16 => {
+                Operands::F32toF16(F32toF16 {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_F16TOF32 => {
+                Operands::F16toF32(F16toF32 {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_DCL_STREAM => {
+                Operands::DclStream(DclStream {
+                    stream: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_CALL => {
+                Operands::Call(Call {
+                    label: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_CALLC => {
+                Operands::CallC(CallC {
+                    src: OperandToken0::parse(decoder),
+                    label: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_CONTINUE => {
+                Operands::Continue
+            }
+            D3D10_SB_OPCODE_CONTINUEC => {
+                Operands::ContinueC(ContinueC {
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_EMIT => {
+                Operands::Emit
+            }
+            D3D10_SB_OPCODE_CUT => {
+                Operands::Cut
+            }
+            D3D10_SB_OPCODE_UMAX => {
+                Operands::Umax(Umax {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_UMIN => {
+                Operands::Umin(Umin {
+                    dst: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_UBFE => {
+                Operands::Ubfe(Ubfe {
+                    dst: OperandToken0::parse(decoder),
+                    width: OperandToken0::parse(decoder),
+                    offset: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D11_SB_OPCODE_DCL_THREAD_GROUP_SHARED_MEMORY_RAW => {
+                Operands::DclTgsmRaw(DclTgsmRaw {
+                    operand: OperandToken0::parse(decoder),
+                    byte_count: decoder.read_u32(),
+                })
+            }
+            D3D10_SB_OPCODE_INEG => {
+                Operands::Ineg(Ineg {
+                    dst: OperandToken0::parse(decoder),
+                    src: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_UDIV => {
+                Operands::Udiv(Udiv {
+                    dst_quotient: OperandToken0::parse(decoder),
+                    dst_remainder: OperandToken0::parse(decoder),
+                    a: OperandToken0::parse(decoder),
+                    b: OperandToken0::parse(decoder),
+                })
+            }
+            D3D10_SB_OPCODE_CUSTOMDATA => {
+                let class = DECODE_D3D10_SB_CUSTOMDATA_CLASS(unsafe { *opcode.word });
+                let length = decoder.read_u32();  // length in DWORDs including header
+                // Skip the data (length - 2 because we already read opcode and length tokens)
+                if length > 2 {
+                    decoder.skip(4 * (length as usize - 2));
+                }
+                Operands::CustomData(CustomData { class, length })
             }
             _ => {
                 if len > 1 {

@@ -33,6 +33,8 @@ pub trait Consumer {
     fn consume_rdef(&mut self, rdef: &dr::RdefChunk) -> Action { Action::Continue }
     fn consume_isgn(&mut self, isgn: &dr::IOsgnChunk) -> Action { Action::Continue }
     fn consume_osgn(&mut self, osgn: &dr::IOsgnChunk) -> Action { Action::Continue }
+    fn consume_osg5(&mut self, osg5: &dr::Osg5Chunk) -> Action { Action::Continue }
+    fn consume_sfi0(&mut self, sfi0: &dr::Sfi0Chunk) -> Action { Action::Continue }
     fn consume_shex(&mut self, osgn: &dr::ShexHeader) -> Action { Action::Continue }
     fn consume_stat(&mut self, osgn: &dr::IStatChunk) -> Action { Action::Continue }
     fn consume_instruction(&mut self, offset: u32, instruction: dr::SparseInstruction) -> Action { Action::Continue }
@@ -103,6 +105,14 @@ impl<'c, 'd> Parser<'c, 'd> {
                 b"STAT" => {
                     let stat = dr::IStatChunk::parse(&mut decoder)?;
                     try_consume(self.consumer.consume_stat(&stat))?;
+                }
+                b"SFI0" => {
+                    let sfi0 = dr::Sfi0Chunk::parse(&mut decoder)?;
+                    try_consume(self.consumer.consume_sfi0(&sfi0))?;
+                }
+                b"OSG5" => {
+                    let osg5 = dr::Osg5Chunk::parse(&mut decoder)?;
+                    try_consume(self.consumer.consume_osg5(&osg5))?;
                 }
                 _ => {
                     eprintln!(

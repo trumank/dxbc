@@ -467,6 +467,48 @@ impl Consumer for DisasmConsumer {
         Action::Continue
     }
 
+    fn consume_osg5(&mut self, osg5: &dxbc::dr::Osg5Chunk) -> Action {
+        self.out.fg(COMMENT_COLOR).unwrap();
+
+        writeln!(self.out, "//").unwrap();
+        writeln!(self.out, "// Output signature:").unwrap();
+        writeln!(self.out, "//").unwrap();
+        writeln!(self.out, "// Name                 Index   Mask Register SysValue  Format   Used").unwrap();
+        writeln!(self.out, "// -------------------- ----- ------ -------- -------- ------- ------").unwrap();
+
+        for elem in &osg5.elements {
+            writeln!(
+                self.out,
+                "// {:20} {:5} {:6} {:8} {:8?} {:7} {:6}",
+                elem.name,
+                elem.semantic_index,
+                elem.component_mask,
+                elem.register,
+                elem.semantic_type,
+                match elem.component_type {
+                    RegisterComponentType::Unknown => "NONE",
+                    RegisterComponentType::Uint32 => "uint",
+                    RegisterComponentType::Int32 => "int",
+                    RegisterComponentType::Float32 => "float",
+                },
+                elem.rw_mask,
+            ).unwrap();
+        }
+        writeln!(self.out, "//").unwrap();
+        writeln!(self.out, "//").unwrap();
+
+        self.out.reset().unwrap();
+
+        Action::Continue
+    }
+
+    fn consume_sfi0(&mut self, sfi0: &dxbc::dr::Sfi0Chunk) -> Action {
+        self.out.fg(COMMENT_COLOR).unwrap();
+        writeln!(self.out, "// Shader Feature Info: 0x{:016X}", sfi0.flags).unwrap();
+        self.out.reset().unwrap();
+        Action::Continue
+    }
+
     fn consume_shex(&mut self, osgn: &dxbc::dr::ShexHeader) -> Action {
 
         Action::Continue
@@ -550,8 +592,27 @@ impl Consumer for DisasmConsumer {
             }
             DclOutput(output) => {
                 self.write_instruction(opcode, offset, "dcl_output");
-                write!(self.out, "o{}.", output.get_output_register()).unwrap();
-                self.write_mask(output.operand.get_component_mask());
+                match output.operand.get_operand_type() {
+                    OperandType::Output => {
+                        write!(self.out, "o{}.", output.get_output_register()).unwrap();
+                        self.write_mask(output.operand.get_component_mask());
+                    }
+                    OperandType::OutputDepth => {
+                        write!(self.out, "oDepth").unwrap();
+                    }
+                    OperandType::OutputDepthGreaterEqual => {
+                        write!(self.out, "oDepthGE").unwrap();
+                    }
+                    OperandType::OutputDepthLessEqual => {
+                        write!(self.out, "oDepthLE").unwrap();
+                    }
+                    OperandType::OutputCoverageMask => {
+                        write!(self.out, "oMask").unwrap();
+                    }
+                    _ => {
+                        write!(self.out, "?").unwrap();
+                    }
+                }
                 writeln!(self.out, "").unwrap();
             }
             DclConstantBuffer(cb) => {
@@ -904,7 +965,8 @@ impl Consumer for DisasmConsumer {
             }
             DclResourceStructured(res) => {
                 self.write_instruction(opcode, offset, "dcl_resource_structured");
-                self.write_operands(&[res.operand], ImmediateFormat::Float);
+                self.write_operand(&res.operand, ImmediateFormat::UnsignedInt);
+                writeln!(self.out, ", {}", res.stride).unwrap();
             }
             LdStructured(ld) => {
                 self.write_instruction(opcode, offset, "ld_structured");
@@ -988,6 +1050,135 @@ impl Consumer for DisasmConsumer {
                 if (flags >> 13) & 1 != 0 { write!(self.out, "_uglobal").unwrap(); }
                 if (flags >> 14) & 1 != 0 { write!(self.out, "_ugroup").unwrap(); }
                 writeln!(self.out, "").unwrap();
+            }
+            Imax(imax) => {
+                self.write_instruction(opcode, offset, "imax");
+                self.write_operands(&[imax.dst, imax.a, imax.b], ImmediateFormat::SignedInt);
+            }
+            Imin(imin) => {
+                self.write_instruction(opcode, offset, "imin");
+                self.write_operands(&[imin.dst, imin.a, imin.b], ImmediateFormat::SignedInt);
+            }
+            SampleClz(sample) => {
+                self.write_instruction(opcode, offset, "sample_c_lz");
+                self.write_operands(&[sample.dst, sample.src_address, sample.src_resource, sample.src_sampler, sample.src_ref_value], ImmediateFormat::Float);
+            }
+            DclGsOutputPrimitiveTopology(topo) => {
+                self.write_instruction(opcode, offset, "dcl_outputtopology");
+                let name = match topo.topology {
+                    1 => "pointlist",
+                    2 => "linelist",
+                    3 => "linestrip",
+                    4 => "trianglelist",
+                    5 => "trianglestrip",
+                    _ => "unknown",
+                };
+                writeln!(self.out, "{}", name).unwrap();
+            }
+            DclGsInputPrimitive(prim) => {
+                self.write_instruction(opcode, offset, "dcl_inputprimitive");
+                let name = match prim.primitive {
+                    1 => "point",
+                    2 => "line",
+                    3 => "triangle",
+                    4 => "line_adj",
+                    5 => "triangle_adj",
+                    _ => "unknown",
+                };
+                writeln!(self.out, "{}", name).unwrap();
+            }
+            DclMaxOutputVertexCount(count) => {
+                self.write_instruction(opcode, offset, "dcl_maxout");
+                writeln!(self.out, "{}", count.count).unwrap();
+            }
+            HsControlPointPhase => {
+                self.write_instruction(opcode, offset, "hs_control_point_phase");
+                writeln!(self.out, "").unwrap();
+            }
+            EmitStream(emit) => {
+                self.write_instruction(opcode, offset, "emit_stream");
+                self.write_operands(&[emit.stream], ImmediateFormat::UnsignedInt);
+            }
+            CutStream(cut) => {
+                self.write_instruction(opcode, offset, "cut_stream");
+                self.write_operands(&[cut.stream], ImmediateFormat::UnsignedInt);
+            }
+            F32toF16(f32tof16) => {
+                self.write_instruction(opcode, offset, "f32tof16");
+                self.write_operands(&[f32tof16.dst, f32tof16.src], ImmediateFormat::Float);
+            }
+            F16toF32(f16tof32) => {
+                self.write_instruction(opcode, offset, "f16tof32");
+                self.write_operands(&[f16tof32.dst, f16tof32.src], ImmediateFormat::Float);
+            }
+            DclStream(stream) => {
+                self.write_instruction(opcode, offset, "dcl_stream");
+                self.write_operands(&[stream.stream], ImmediateFormat::UnsignedInt);
+            }
+            Call(call) => {
+                self.write_instruction(opcode, offset, "call");
+                self.write_operands(&[call.label], ImmediateFormat::UnsignedInt);
+            }
+            CallC(callc) => {
+                self.begin_instruction(opcode, offset, "callc");
+                write!(self.out, "_{}", get_test_boolean_name(opcode.get_test_type())).unwrap();
+                self.end_instruction();
+                self.write_operands(&[callc.src, callc.label], ImmediateFormat::UnsignedInt);
+            }
+            Continue => {
+                self.write_instruction(opcode, offset, "continue");
+                writeln!(self.out, "").unwrap();
+            }
+            ContinueC(continuec) => {
+                self.begin_instruction(opcode, offset, "continuec");
+                write!(self.out, "_{}", get_test_boolean_name(opcode.get_test_type())).unwrap();
+                self.end_instruction();
+                self.write_operands(&[continuec.src], ImmediateFormat::Float);
+            }
+            Emit => {
+                self.write_instruction(opcode, offset, "emit");
+                writeln!(self.out, "").unwrap();
+            }
+            Cut => {
+                self.write_instruction(opcode, offset, "cut");
+                writeln!(self.out, "").unwrap();
+            }
+            Umax(umax) => {
+                self.write_instruction(opcode, offset, "umax");
+                self.write_operands(&[umax.dst, umax.a, umax.b], ImmediateFormat::UnsignedInt);
+            }
+            Umin(umin) => {
+                self.write_instruction(opcode, offset, "umin");
+                self.write_operands(&[umin.dst, umin.a, umin.b], ImmediateFormat::UnsignedInt);
+            }
+            Ubfe(ubfe) => {
+                self.write_instruction(opcode, offset, "ubfe");
+                self.write_operands(&[ubfe.dst, ubfe.width, ubfe.offset, ubfe.src], ImmediateFormat::Hex);
+            }
+            DclTgsmRaw(tgsm) => {
+                self.write_instruction(opcode, offset, "dcl_tgsm_raw");
+                self.write_operand(&tgsm.operand, ImmediateFormat::UnsignedInt);
+                writeln!(self.out, ", {}", tgsm.byte_count).unwrap();
+            }
+            Ineg(ineg) => {
+                self.write_instruction(opcode, offset, "ineg");
+                self.write_operands(&[ineg.dst, ineg.src], ImmediateFormat::SignedInt);
+            }
+            Udiv(udiv) => {
+                self.write_instruction(opcode, offset, "udiv");
+                self.write_operands(&[udiv.dst_quotient, udiv.dst_remainder, udiv.a, udiv.b], ImmediateFormat::UnsignedInt);
+            }
+            CustomData(data) => {
+                self.write_instruction(opcode, offset, "customdata");
+                let class_name = match data.class {
+                    0 => "comment",
+                    1 => "debuginfo",
+                    2 => "opaque",
+                    3 => "dcl_immediateConstantBuffer",
+                    4 => "shaderMessage",
+                    _ => "unknown",
+                };
+                writeln!(self.out, "{} {{ {} DWORDs }}", class_name, data.length).unwrap();
             }
             _ => {
                 println!("  {:?}", instruction);

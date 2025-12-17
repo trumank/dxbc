@@ -115,3 +115,80 @@ impl IOsgnChunk {
         })
     }
 }
+
+// OSG5 - SM5 output signature with stream index
+#[repr(C)]
+#[derive(Debug)]
+pub struct Osg5Element {
+    pub stream: u32,
+    pub name: String,
+    pub semantic_index: u32,
+    pub semantic_type: SemanticName,
+    pub component_type: RegisterComponentType,
+    pub register: u32,
+    pub component_mask: u8,
+    pub rw_mask: u8,
+}
+
+impl Osg5Element {
+    pub fn parse<'a>(decoder: &mut decoder::Decoder<'a>) -> Result<Self, State> {
+        let stream = decoder.read_u32();
+        let name_offset = decoder.read_u32();
+        let semantic_index = decoder.read_u32();
+        let semantic_type = SemanticName::from_word(decoder.read_u32());
+        let component_type = RegisterComponentType::from_word(decoder.read_u32());
+        let register = decoder.read_u32();
+        let component_mask = decoder.read_u8();
+        let rw_mask = decoder.read_u8();
+        decoder.skip(2);
+
+        let name = decoder.seek(name_offset as usize).string().map_err(|e| State::DecoderError(e))?;
+
+        Ok(Self {
+            stream,
+            name,
+            semantic_index,
+            semantic_type,
+            component_type,
+            register,
+            component_mask,
+            rw_mask,
+        })
+    }
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct Osg5Chunk {
+    pub elements: Vec<Osg5Element>,
+}
+
+impl Osg5Chunk {
+    pub fn parse<'b>(decoder: &'b mut decoder::Decoder) -> Result<Osg5Chunk, State> {
+        let element_count = decoder.read_u32();
+        let _unknown = decoder.read_u32();
+
+        let mut elements = Vec::new();
+        for _ in 0..element_count {
+            elements.push(Osg5Element::parse(decoder)?);
+        }
+
+        Ok(Osg5Chunk {
+            elements,
+        })
+    }
+}
+
+// SFI0 - Shader Feature Info (64-bit flags)
+#[repr(C)]
+#[derive(Debug)]
+pub struct Sfi0Chunk {
+    pub flags: u64,
+}
+
+impl Sfi0Chunk {
+    pub fn parse<'b>(decoder: &'b mut decoder::Decoder) -> Result<Sfi0Chunk, State> {
+        let flags = decoder.read_u32() as u64 | ((decoder.read_u32() as u64) << 32);
+        Ok(Sfi0Chunk { flags })
+    }
+}
