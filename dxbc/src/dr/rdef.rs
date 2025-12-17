@@ -1,5 +1,5 @@
-use super::{ResourceReturnType};
-use binary::*;
+use super::ResourceReturnType;
+use crate::binary::*;
 
 bitflags! {
     pub struct ShaderInputFlags: u32 {

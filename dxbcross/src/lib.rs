@@ -1,16 +1,8 @@
-extern crate bitflags;
-extern crate byteorder;
-extern crate rspirv;
-extern crate spirv_headers as spirv;
-extern crate dxbc;
-
-use rspirv::binary::{Consumer, ParseAction};
-use rspirv::mr;
+use rspirv::dr;
+use rspirv::spirv;
 use rspirv::sr;
 
-use dxbc::dr;
-
-use std::slice;
+use dxbc::dr as dxbc_dr;
 
 #[derive(Debug, Copy, Clone)]
 pub enum TargetVersion {
@@ -151,12 +143,15 @@ struct Metadata {
 }
 
 impl Metadata {
-    fn conv_types(module: &mr::Module) -> Vec<Option<Ty>> {
+    fn conv_types(module: &dr::Module) -> Vec<Option<Ty>> {
         let upper_bound = module.header.as_ref().map(|h| h.bound as usize).unwrap();
         let mut types = vec![None; upper_bound];
 
         for instr in &module.types_global_values {
-            let result_id = instr.result_id.unwrap();
+            let result_id = match instr.result_id {
+                Some(id) => id,
+                None => continue,
+            };
 
             match instr.class.opcode {
                 spirv::Op::TypeVoid => {
@@ -170,12 +165,12 @@ impl Metadata {
                     types[result_id as usize] = Some(Ty::Float(Float::Float32));
                 }
                 spirv::Op::TypeVector => {
-                    let id = if let mr::Operand::IdRef(id) = instr.operands[0] {
+                    let id = if let dr::Operand::IdRef(id) = instr.operands[0] {
                         id
                     } else {
                         unimplemented!()
                     };
-                    let count = if let mr::Operand::LiteralInt32(count) = instr.operands[1] {
+                    let count = if let dr::Operand::LiteralBit32(count) = instr.operands[1] {
                         count
                     } else {
                         unimplemented!()
@@ -186,12 +181,12 @@ impl Metadata {
                 spirv::Op::TypeMatrix => {
                 }
                 spirv::Op::TypePointer => {
-                    let storage_class = if let mr::Operand::StorageClass(class) = instr.operands[0] {
+                    let storage_class = if let dr::Operand::StorageClass(class) = instr.operands[0] {
                         class
                     } else {
                         unimplemented!()
                     };
-                    let id = if let mr::Operand::IdRef(id) = instr.operands[1] {
+                    let id = if let dr::Operand::IdRef(id) = instr.operands[1] {
                         id
                     } else {
                         unimplemented!()
@@ -206,7 +201,7 @@ impl Metadata {
         types
     }
 
-    fn conv_decorations(module: &mr::Module) -> Vec<Option<Vec<sr::Decoration>>> {
+    fn conv_decorations(module: &dr::Module) -> Vec<Option<Vec<sr::Decoration>>> {
         let upper_bound = module.header.as_ref().map(|h| h.bound as usize).unwrap();
         let mut decorations: Vec<Option<Vec<sr::Decoration>>> = vec![None; upper_bound];
 
@@ -215,19 +210,19 @@ impl Metadata {
                 continue;
             }
 
-            let id = if let mr::Operand::IdRef(id) = inst.operands[0] {
+            let id = if let dr::Operand::IdRef(id) = inst.operands[0] {
                 id
             } else {
                 unimplemented!()
             };
 
-            let decoration = if let mr::Operand::Decoration(decoration) = inst.operands[1] {
+            let decoration_kind = if let dr::Operand::Decoration(decoration) = inst.operands[1] {
                 decoration
             } else {
                 unimplemented!()
             };
 
-            let decoration = match decoration {
+            let decoration = match decoration_kind {
                 spirv::Decoration::RelaxedPrecision => sr::Decoration::RelaxedPrecision,
                 spirv::Decoration::Block => sr::Decoration::Block,
                 spirv::Decoration::BufferBlock => sr::Decoration::BufferBlock,
@@ -257,7 +252,7 @@ impl Metadata {
                 spirv::Decoration::ViewportRelativeNV => sr::Decoration::ViewportRelativeNV,
                 spirv::Decoration::NonUniformEXT => sr::Decoration::NonUniformEXT,
                 spirv::Decoration::BuiltIn => {
-                    let builtin = if let mr::Operand::BuiltIn(builtin) = inst.operands[2] {
+                    let builtin = if let dr::Operand::BuiltIn(builtin) = inst.operands[2] {
                         builtin
                     } else {
                         unimplemented!()
@@ -266,7 +261,7 @@ impl Metadata {
                     sr::Decoration::BuiltIn(builtin)
                 }
                 spirv::Decoration::Location => {
-                    let loc = if let mr::Operand::LiteralInt32(loc) = inst.operands[2] {
+                    let loc = if let dr::Operand::LiteralBit32(loc) = inst.operands[2] {
                         loc
                     } else {
                         unimplemented!()
@@ -276,21 +271,21 @@ impl Metadata {
                 }
 
                 // TODO:
-                _ => unimplemented!()
+                _ => continue,
             };
 
-            let mut decorations = &mut decorations[id as usize];
-            if let Some(decorations) = decorations {
-                decorations.push(decoration);
+            let slot = &mut decorations[id as usize];
+            if let Some(ref mut decs) = slot {
+                decs.push(decoration);
             } else {
-                *decorations = Some(vec![decoration]);
+                *slot = Some(vec![decoration]);
             }
         }
 
         decorations
     }
 
-    fn from_module(module: &mr::Module) -> Self {
+    fn from_module(module: &dr::Module) -> Self {
         let decorations = Self::conv_decorations(module);
         let types = Self::conv_types(module);
 
@@ -314,28 +309,28 @@ impl Metadata {
 }
 
 pub struct SpirvModule {
-    module: rspirv::mr::Module,
+    module: dr::Module,
     meta: Metadata,
 }
 
 impl SpirvModule {
-    fn conv_variable(&self, ty: &Ty, type_id: u32) -> dr::InputOutputElement {
-        let (component_type, component_count) = match ty {
+    fn conv_variable(&self, ty: &Ty, type_id: u32) -> dxbc_dr::InputOutputElement {
+        let (component_type, _component_count) = match ty {
             Ty::Vector(Vector { ty, count }) => {
                 match ty {
-                    Scalar::Numerical(Numerical::Integer(Integer::Uint32)) => (dr::RegisterComponentType::Uint32, count),
-                    Scalar::Numerical(Numerical::Integer(Integer::Int32)) => (dr::RegisterComponentType::Int32, count),
-                    Scalar::Numerical(Numerical::Float(Float::Float32)) => (dr::RegisterComponentType::Float32, count),
+                    Scalar::Numerical(Numerical::Integer(Integer::Uint32)) => (dxbc_dr::RegisterComponentType::Uint32, count),
+                    Scalar::Numerical(Numerical::Integer(Integer::Int32)) => (dxbc_dr::RegisterComponentType::Int32, count),
+                    Scalar::Numerical(Numerical::Float(Float::Float32)) => (dxbc_dr::RegisterComponentType::Float32, count),
                     _ => unimplemented!()
                 }
             }
             _ => unimplemented!()
         };
 
-        let mut elem = dr::InputOutputElement {
+        let mut elem = dxbc_dr::InputOutputElement {
             name: String::from("TEXCOORD"),
             semantic_index: 0,
-            semantic_type: dr::SemanticName::Undefined,
+            semantic_type: dxbc_dr::SemanticName::Undefined,
             component_type,
             register: 0,
             component_mask: 0,
@@ -347,7 +342,7 @@ impl SpirvModule {
                 sr::Decoration::BuiltIn(builtin) => {
                     match builtin {
                         spirv::BuiltIn::Position => {
-                            elem.semantic_type = dr::SemanticName::Position;
+                            elem.semantic_type = dxbc_dr::SemanticName::Position;
                         }
                         // TODO:
                         _ => {}
@@ -368,7 +363,7 @@ impl SpirvModule {
 
     // TODO: result
     pub fn from_bytes(bytes: &[u8]) -> Self {
-        let mut loader = rspirv::mr::Loader::new();
+        let mut loader = dr::Loader::new();
         rspirv::binary::parse_bytes(bytes, &mut loader).unwrap();
 
         let module = loader.module();
@@ -381,8 +376,8 @@ impl SpirvModule {
         }
     }
 
-    fn find_function(&self, id: &mr::Operand) -> Option<&mr::Function> {
-        let id = if let &mr::Operand::IdRef(id) = id {
+    fn find_function(&self, id: &dr::Operand) -> Option<&dr::Function> {
+        let id = if let &dr::Operand::IdRef(id) = id {
             id
         } else {
             return None;
@@ -401,7 +396,7 @@ impl SpirvModule {
         })
     }
 
-    fn add_io_element(&self, inputs: &mut Vec<dr::InputOutputElement>, outputs: &mut Vec<dr::InputOutputElement>, variable_id: u32) {
+    fn add_io_element(&self, inputs: &mut Vec<dxbc_dr::InputOutputElement>, outputs: &mut Vec<dxbc_dr::InputOutputElement>, variable_id: u32) {
         for decl in &self.module.types_global_values {
             if decl.class.opcode == spirv::Op::Variable {
                 let id = if let Some(id) = decl.result_id {
@@ -432,11 +427,11 @@ impl SpirvModule {
         }
     }
 
-    fn get_iosgn(&self, entrypoint: &mr::Instruction, globals: &[mr::Instruction], decorations: &[mr::Instruction]) -> (dr::IOsgnChunk, dr::IOsgnChunk) {
-        let mut isgn = dr::IOsgnChunk {
+    fn get_iosgn(&self, entrypoint: &dr::Instruction, _globals: &[dr::Instruction], _decorations: &[dr::Instruction]) -> (dxbc_dr::IOsgnChunk, dxbc_dr::IOsgnChunk) {
+        let mut isgn = dxbc_dr::IOsgnChunk {
             elements: Vec::new()
         };
-        let mut osgn = dr::IOsgnChunk {
+        let mut osgn = dxbc_dr::IOsgnChunk {
             elements: Vec::new()
         };
 
@@ -444,7 +439,7 @@ impl SpirvModule {
         // chunks
         for operand in &entrypoint.operands[3..] {
             match operand {
-                &mr::Operand::IdRef(id) => {
+                &dr::Operand::IdRef(id) => {
                     self.add_io_element(
                         &mut isgn.elements,
                         &mut osgn.elements,
@@ -458,9 +453,9 @@ impl SpirvModule {
         (isgn, osgn)
     }
 
-    pub fn translate_entrypoint(&self, entrypoint: &str, target: TargetVersion) -> Vec<u32> {
+    pub fn translate_entrypoint(&self, entrypoint: &str, _target: TargetVersion) -> Vec<u32> {
         let entrypoint = self.module.entry_points.iter().find(|e| {
-            if let mr::Operand::LiteralString(ref name) = e.operands[2] {
+            if let dr::Operand::LiteralString(ref name) = e.operands[2] {
                 entrypoint == name
             } else {
                 false
@@ -469,11 +464,11 @@ impl SpirvModule {
 
         let function = self.find_function(&entrypoint.operands[1]).unwrap();
 
-        println!("{:#?}", function.basic_blocks);
+        println!("{:#?}", function.blocks);
 
-        let mut builder = dr::Builder::new();
+        let mut builder = dxbc_dr::Builder::new();
 
-        builder.set_rdef(dr::RdefChunk {
+        builder.set_rdef(dxbc_dr::RdefChunk {
             constant_buffers: Vec::new(),
             resource_bindings: Vec::new(),
             shader_ty: 1,
@@ -489,9 +484,9 @@ impl SpirvModule {
         builder.set_isgn(isgn);
         builder.set_osgn(osgn);
 
-        let mut shex = dr::ShexChunk::new();
-        shex.add_instruction(dr::Instruction::DclGlobalFlags {
-            flags: dr::GlobalFlags::REFACTORING_ALLOWED,
+        let mut shex = dxbc_dr::ShexChunk::new();
+        shex.add_instruction(dxbc_dr::Instruction::DclGlobalFlags {
+            flags: dxbc_dr::GlobalFlags::REFACTORING_ALLOWED,
         });
 
 
@@ -500,4 +495,3 @@ impl SpirvModule {
         builder.module().unwrap().dwords
     }
 }
-

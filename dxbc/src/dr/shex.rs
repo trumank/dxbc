@@ -1,6 +1,6 @@
-use d3d11tokenizedprogramformat::*;
+use crate::d3d11tokenizedprogramformat::*;
 
-use binary::*;
+use crate::binary::*;
 
 use std::slice;
 use std::mem;

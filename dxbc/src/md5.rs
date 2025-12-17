@@ -64,7 +64,7 @@ macro_rules! implement {
         impl fmt::$kind for Digest {
             fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 for byte in &self.0 {
-                    try!(write!(formatter, $format, byte));
+                    write!(formatter, $format, byte)?;
                 }
                 Ok(())
             }
@@ -388,13 +388,13 @@ mod tests {
         ];
 
         for (input, &output) in inputs.iter().zip(outputs.iter()) {
-            assert_eq!(format!("{:x}", ::compute(input)), output);
+            assert_eq!(format!("{:x}", super::compute(input)), output);
         }
     }
 
     #[test]
     fn index() {
-        let mut digest = ::compute(b"abc");
+        let mut digest = super::compute(b"abc");
         assert_eq!(digest[0], 0x90);
         assert_eq!(&digest[0], &0x90);
         assert_eq!(&mut digest[0], &mut 0x90);
