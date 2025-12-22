@@ -8,9 +8,59 @@ use dxbc::dr::*;
 use byteorder::{ByteOrder, LittleEndian};
 use std::env;
 use std::fs;
+use std::io::{self, IsTerminal, Write};
+
+enum Output {
+    Terminal(Box<term::StdoutTerminal>),
+    Plain(io::Stdout),
+}
+
+impl Output {
+    fn new() -> Self {
+        let stdout = io::stdout();
+        if stdout.is_terminal() {
+            if let Some(term) = term::stdout() {
+                return Output::Terminal(term);
+            }
+        }
+        Output::Plain(stdout)
+    }
+
+    fn fg(&mut self, color: term::color::Color) -> io::Result<()> {
+        if let Output::Terminal(ref mut term) = self {
+            term.fg(color)
+                .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        }
+        Ok(())
+    }
+
+    fn reset(&mut self) -> io::Result<()> {
+        if let Output::Terminal(ref mut term) = self {
+            term.reset()
+                .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        }
+        Ok(())
+    }
+}
+
+impl Write for Output {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Output::Terminal(term) => term.write(buf),
+            Output::Plain(stdout) => stdout.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Output::Terminal(term) => term.flush(),
+            Output::Plain(stdout) => stdout.flush(),
+        }
+    }
+}
 
 struct DisasmConsumer {
-    out: Box<term::StdoutTerminal>,
+    out: Output,
     indent: u32,
 }
 
@@ -66,7 +116,7 @@ fn get_test_boolean_name(test: TestBoolean) -> &'static str {
 impl DisasmConsumer {
     fn new() -> Self {
         Self {
-            out: term::stdout().unwrap(),
+            out: Output::new(),
             indent: 0,
         }
     }
