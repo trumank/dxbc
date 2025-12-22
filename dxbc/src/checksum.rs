@@ -1,4 +1,13 @@
 use crate::md5;
+use byteorder::{ByteOrder, LittleEndian};
+
+fn bytes_to_u32_array(bytes: &[u8; 64]) -> [u32; 16] {
+    let mut result = [0u32; 16];
+    for i in 0..16 {
+        result[i] = LittleEndian::read_u32(&bytes[i * 4..]);
+    }
+    result
+}
 
 pub fn checksum(module: &[u8]) -> [u32; 4] {
     let mut cxt = md5::Context::new();
@@ -16,17 +25,14 @@ pub fn checksum(module: &[u8]) -> [u32; 4] {
         cxt.consume(&last_data[..last_chunk_sz as usize]);
         cxt.consume(&md5::PADDING[..padding_sz as usize]);
 
-        let mut input = [0u32; 16];
-        unsafe {
-            ::std::ptr::copy(cxt.input.as_ptr(), input.as_mut_ptr() as *mut u8, 64);
-        }
+        let mut input = bytes_to_u32_array(&cxt.input);
 
         input[0] = bits;
         input[15] = (bits >> 2) | 1;
 
         md5::transform(&mut cxt.buffer, &input);
     } else {
-        cxt.consume(unsafe { ::std::slice::from_raw_parts(&bits as *const u32 as *const u8, 4) });
+        cxt.consume(&bits.to_le_bytes());
 
         if last_chunk_sz != 0 {
             cxt.consume(&last_data[..last_chunk_sz as usize]);
@@ -40,10 +46,7 @@ pub fn checksum(module: &[u8]) -> [u32; 4] {
 
         cxt.input[start..len].copy_from_slice(&md5::PADDING[..padding_sz as usize]);
 
-        let mut input = [0u32; 16];
-        unsafe {
-            ::std::ptr::copy(cxt.input.as_ptr(), input.as_mut_ptr() as *mut u8, 64);
-        }
+        let mut input = bytes_to_u32_array(&cxt.input);
 
         input[15] = (bits >> 2) | 1;
 
@@ -52,4 +55,3 @@ pub fn checksum(module: &[u8]) -> [u32; 4] {
 
     cxt.buffer
 }
-

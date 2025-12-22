@@ -1,6 +1,5 @@
 use super::error::Error;
 
-use std::slice;
 use std::str;
 
 use byteorder::{ByteOrder, LittleEndian};
@@ -30,7 +29,7 @@ impl<'a> Decoder<'a> {
         Decoder {
             bytes: self.bytes,
             offset,
-            limit: self.limit
+            limit: self.limit,
         }
     }
 
@@ -62,15 +61,12 @@ impl<'a> Decoder<'a> {
         slice
     }
 
-    pub fn words(&mut self, n: usize) -> &'a [u32] {
-        let byte_len = 4 * n;
-        let slice = &self.bytes[self.offset..(self.offset + byte_len)];
-
-        self.offset += byte_len;
-
-        unsafe {
-            slice::from_raw_parts(slice.as_ptr() as _, n)
+    pub fn words(&mut self, n: usize) -> Vec<u32> {
+        let mut result = Vec::with_capacity(n);
+        for _ in 0..n {
+            result.push(self.read_u32());
         }
+        result
     }
 
     pub fn read_u64(&mut self) -> u64 {
@@ -85,10 +81,10 @@ impl<'a> Decoder<'a> {
         val
     }
 
-    pub fn read_u32_address(&mut self) -> *const u32 {
-        let ptr = self.bytes[self.offset..].as_ptr() as _;
+    pub fn read_u32_slice(&mut self) -> (&'a [u8], usize) {
+        let result = (self.bytes, self.offset);
         self.offset += 4;
-        ptr
+        result
     }
 
     pub fn read_u16(&mut self) -> u16 {
@@ -104,11 +100,13 @@ impl<'a> Decoder<'a> {
     }
 
     pub fn str(&mut self) -> DecoderResult<&'a str> {
-        let null = self.bytes[self.offset..].iter().position(|&b| b == 0).unwrap_or(self.bytes.len());
+        let null = self.bytes[self.offset..]
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.bytes.len());
 
-        let string = str::from_utf8(
-            &self.bytes[self.offset..(self.offset + null)]
-        ).map_err(|e| Error::DecodeStrFailed(self.offset, e));
+        let string = str::from_utf8(&self.bytes[self.offset..(self.offset + null)])
+            .map_err(|e| Error::DecodeStrFailed(self.offset, e));
 
         self.offset += null + 1;
 
@@ -116,12 +114,13 @@ impl<'a> Decoder<'a> {
     }
 
     pub fn string(&mut self) -> DecoderResult<String> {
-        let null = self.bytes[self.offset..].iter().position(|&b| b == 0).unwrap_or(self.bytes.len());
+        let null = self.bytes[self.offset..]
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.bytes.len());
 
-        let string = String::from_utf8(
-            self.bytes[self.offset..(self.offset + null)]
-                .to_vec()
-        ).map_err(|e| Error::DecodeStringFailed(self.offset, e));
+        let string = String::from_utf8(self.bytes[self.offset..(self.offset + null)].to_vec())
+            .map_err(|e| Error::DecodeStringFailed(self.offset, e));
 
         self.offset += null + 1;
 

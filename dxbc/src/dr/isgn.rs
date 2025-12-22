@@ -1,9 +1,8 @@
 use crate::binary::*;
-
-use std::mem;
+use num_enum::TryFromPrimitive;
 
 #[repr(u32)]
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, TryFromPrimitive)]
 pub enum RegisterComponentType {
     Unknown = 0,
     Uint32 = 1,
@@ -13,15 +12,12 @@ pub enum RegisterComponentType {
 
 impl RegisterComponentType {
     pub fn from_word(word: u32) -> Self {
-        match word {
-            0..=3 => unsafe { mem::transmute::<u32, Self>(word) },
-            _ => unreachable!()
-        }
+        Self::try_from(word).unwrap()
     }
 }
 
 #[repr(u32)]
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, TryFromPrimitive)]
 pub enum SemanticName {
     Undefined = 0,
     Position = 1,
@@ -49,11 +45,7 @@ pub enum SemanticName {
 
 impl SemanticName {
     pub fn from_word(word: u32) -> Self {
-        match word {
-            0..=16 |
-            64..=68 => unsafe { mem::transmute::<u32, Self>(word) },
-            _ => unreachable!()
-        }
+        Self::try_from(word).unwrap()
     }
 }
 
@@ -80,7 +72,10 @@ impl InputOutputElement {
         let rw_mask = decoder.read_u8();
         decoder.skip(2);
 
-        let name = decoder.seek(name_offset as usize).string().map_err(State::DecoderError)?;
+        let name = decoder
+            .seek(name_offset as usize)
+            .string()
+            .map_err(State::DecoderError)?;
 
         Ok(Self {
             name,
@@ -110,9 +105,7 @@ impl IOsgnChunk {
             elements.push(InputOutputElement::parse(decoder)?);
         }
 
-        Ok(IOsgnChunk {
-            elements,
-        })
+        Ok(IOsgnChunk { elements })
     }
 }
 
@@ -142,7 +135,10 @@ impl Osg5Element {
         let rw_mask = decoder.read_u8();
         decoder.skip(2);
 
-        let name = decoder.seek(name_offset as usize).string().map_err(State::DecoderError)?;
+        let name = decoder
+            .seek(name_offset as usize)
+            .string()
+            .map_err(State::DecoderError)?;
 
         Ok(Self {
             stream,
@@ -173,9 +169,7 @@ impl Osg5Chunk {
             elements.push(Osg5Element::parse(decoder)?);
         }
 
-        Ok(Osg5Chunk {
-            elements,
-        })
+        Ok(Osg5Chunk { elements })
     }
 }
 

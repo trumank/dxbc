@@ -2,9 +2,8 @@ use crate::d3d11tokenizedprogramformat::*;
 
 use crate::binary::*;
 
-use std::slice;
-use std::mem;
-use std::marker::PhantomData;
+use byteorder::{ByteOrder, LittleEndian};
+use num_enum::TryFromPrimitive;
 
 #[repr(u32)]
 #[derive(Debug)]
@@ -18,7 +17,7 @@ pub enum ConstantBufferIndexPattern {
 pub enum OperandType {
     Temp = 0,
     Input = 1,
-    Output= 2,
+    Output = 2,
     IndexableTemp = 3,
     Immediate32 = 4,
     Immediate64 = 5,
@@ -84,13 +83,18 @@ impl ComponentName {
             1 => ComponentName::Y,
             2 => ComponentName::Z,
             3 => ComponentName::W,
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 }
 
 #[derive(Debug)]
-pub struct ComponentSwizzle(pub ComponentName, pub ComponentName, pub ComponentName, pub ComponentName);
+pub struct ComponentSwizzle(
+    pub ComponentName,
+    pub ComponentName,
+    pub ComponentName,
+    pub ComponentName,
+);
 
 #[repr(u32)]
 #[derive(Debug)]
@@ -253,70 +257,70 @@ impl TestBoolean {
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub struct OpcodeToken0<'a> {
-    // TODO: these should probably be slices
-    pub word: *const u32,
-    _phantom: PhantomData<&'a ()>,
+    bytes: &'a [u8],
+    offset: usize,
 }
 
 impl<'a> OpcodeToken0<'a> {
-    pub fn from_word(word: *const u32) -> Self {
-        OpcodeToken0 {
-            word,
-            _phantom: PhantomData,
-        }
+    pub fn from_slice(bytes: &'a [u8], offset: usize) -> Self {
+        OpcodeToken0 { bytes, offset }
+    }
+
+    fn word(&self, n: usize) -> u32 {
+        LittleEndian::read_u32(&self.bytes[self.offset + n * 4..])
+    }
+
+    pub fn raw_word(&self) -> u32 {
+        self.word(0)
     }
 
     pub fn is_extended(&self) -> bool {
-        DECODE_IS_D3D10_SB_OPCODE_EXTENDED(unsafe { *self.word }) != 0
+        DECODE_IS_D3D10_SB_OPCODE_EXTENDED(self.word(0)) != 0
     }
 
     pub fn is_saturated(&self) -> bool {
-        DECODE_IS_D3D10_SB_INSTRUCTION_SATURATE_ENABLED(unsafe { *self.word }) != 0
+        DECODE_IS_D3D10_SB_INSTRUCTION_SATURATE_ENABLED(self.word(0)) != 0
     }
 
     pub fn get_test_type(&self) -> TestBoolean {
-        TestBoolean::from_word(unsafe { *self.word })
+        TestBoolean::from_word(self.word(0))
     }
 
     pub fn get_extended_opcode(&self) -> Option<OpcodeToken1<'a>> {
         if self.is_extended() {
-            Some(OpcodeToken1 {
-                word: unsafe { self.word.offset(1) },
-                _phantom: self._phantom,
-            })
+            Some(OpcodeToken1::from_slice(self.bytes, self.offset + 4))
         } else {
             None
         }
     }
 
     pub fn get_opcode_type(&self) -> u32 {
-        DECODE_D3D10_SB_OPCODE_TYPE(unsafe { *self.word })
+        DECODE_D3D10_SB_OPCODE_TYPE(self.word(0))
     }
 
     pub fn get_instruction_length(&self) -> u32 {
-        DECODE_D3D10_SB_TOKENIZED_INSTRUCTION_LENGTH(unsafe { *self.word })
+        DECODE_D3D10_SB_TOKENIZED_INSTRUCTION_LENGTH(self.word(0))
     }
 
     pub fn get_resource_dimension(&self) -> ResourceDimension {
-        ResourceDimension::from_word(DECODE_D3D10_SB_RESOURCE_DIMENSION(unsafe { *(self.word.offset(0)) }))
+        ResourceDimension::from_word(DECODE_D3D10_SB_RESOURCE_DIMENSION(self.word(0)))
     }
 
     pub fn get_sampler_mode(&self) -> SamplerMode {
-        SamplerMode::from_word(DECODE_D3D10_SB_SAMPLER_MODE(unsafe { *(self.word.offset(0)) }))
+        SamplerMode::from_word(DECODE_D3D10_SB_SAMPLER_MODE(self.word(0)))
     }
 
     pub fn get_interpolation_mode(&self) -> InterpolationMode {
-        InterpolationMode::from_word(DECODE_D3D10_SB_INPUT_INTERPOLATION_MODE(unsafe { *self.word }))
+        InterpolationMode::from_word(DECODE_D3D10_SB_INPUT_INTERPOLATION_MODE(self.word(0)))
     }
 }
 
 impl<'a> fmt::Debug for OpcodeToken0<'a> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.debug_struct("OpcodeToken0")
-            .field("Raw", &unsafe { *self.word })
+            .field("Raw", &self.word(0))
             .field("Type", &self.get_opcode_type())
             .field("InstructionLength", &self.get_instruction_length())
             .field("IsSaturated", &self.is_saturated())
@@ -327,7 +331,7 @@ impl<'a> fmt::Debug for OpcodeToken0<'a> {
 }
 
 #[repr(u32)]
-#[derive(Debug)]
+#[derive(Debug, TryFromPrimitive)]
 pub enum InterpolationMode {
     Undefined = 0,
     Constant = 1,
@@ -341,9 +345,7 @@ pub enum InterpolationMode {
 
 impl InterpolationMode {
     pub fn from_word(word: u32) -> Self {
-        assert!(word <= InterpolationMode::LinearNoPerspectiveSample as u32);
-
-        unsafe { mem::transmute(word) }
+        Self::try_from(word).unwrap()
     }
 }
 
@@ -362,7 +364,7 @@ pub enum ResourceDimension {
     Texture2DMSArray = 9,
     TextureCubeArray = 10,
     RawBuffer = 11,
-    StructuredBuffer = 12
+    StructuredBuffer = 12,
 }
 
 impl ResourceDimension {
@@ -381,7 +383,7 @@ impl ResourceDimension {
             10 => ResourceDimension::TextureCubeArray,
             11 => ResourceDimension::RawBuffer,
             12 => ResourceDimension::StructuredBuffer,
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 }
@@ -438,60 +440,59 @@ impl ResourceReturnType {
     }
 }
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ResourceReturnTypeToken0<'a> {
-    pub word: *const u32,
-    _phantom: PhantomData<&'a ()>,
+    bytes: &'a [u8],
+    offset: usize,
 }
 
 impl<'a> ResourceReturnTypeToken0<'a> {
-    pub fn from_word(word: *const u32) -> Self {
-        ResourceReturnTypeToken0 {
-            word,
-            _phantom: PhantomData,
-        }
+    pub fn from_slice(bytes: &'a [u8], offset: usize) -> Self {
+        ResourceReturnTypeToken0 { bytes, offset }
+    }
+
+    fn word(&self, n: usize) -> u32 {
+        LittleEndian::read_u32(&self.bytes[self.offset + n * 4..])
     }
 
     pub fn get_return_type(&self, name: ComponentName) -> ResourceReturnType {
-        ResourceReturnType::from_word(DECODE_D3D10_SB_RESOURCE_RETURN_TYPE(unsafe { *(self.word.offset(0)) }, name as u32))
+        ResourceReturnType::from_word(DECODE_D3D10_SB_RESOURCE_RETURN_TYPE(
+            self.word(0),
+            name as u32,
+        ))
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub struct OpcodeToken1<'a> {
-    pub word: *const u32,
-    _phantom: PhantomData<&'a ()>,
+    bytes: &'a [u8],
+    offset: usize,
 }
 
 impl<'a> OpcodeToken1<'a> {
-    pub fn from_word(word: *const u32) -> Self {
-        OpcodeToken1 {
-            word,
-            _phantom: PhantomData,
-        }
+    pub fn from_slice(bytes: &'a [u8], offset: usize) -> Self {
+        OpcodeToken1 { bytes, offset }
+    }
+
+    fn word(&self, n: usize) -> u32 {
+        LittleEndian::read_u32(&self.bytes[self.offset + n * 4..])
     }
 
     pub fn get_extended_opcode_type(&self) -> ExtendedOpcodeType {
-        ExtendedOpcodeType::from_word(DECODE_D3D10_SB_TOKENIZED_INSTRUCTION_LENGTH(unsafe { *self.word }))
+        ExtendedOpcodeType::from_word(DECODE_D3D10_SB_TOKENIZED_INSTRUCTION_LENGTH(self.word(0)))
     }
 
     pub fn get_opcode_modifier(&self) -> u32 {
-        DECODE_D3D10_SB_TOKENIZED_INSTRUCTION_LENGTH(unsafe { *self.word })
+        DECODE_D3D10_SB_TOKENIZED_INSTRUCTION_LENGTH(self.word(0))
     }
 
-
     pub fn is_extended(&self) -> bool {
-        DECODE_IS_D3D10_SB_OPCODE_EXTENDED(unsafe { *self.word }) != 0
+        DECODE_IS_D3D10_SB_OPCODE_EXTENDED(self.word(0)) != 0
     }
 
     pub fn get_extended_opcode(&self) -> Option<OpcodeToken1<'a>> {
         if self.is_extended() {
-            Some(OpcodeToken1 {
-                word: unsafe { self.word.offset(1) },
-                _phantom: self._phantom,
-            })
+            Some(OpcodeToken1::from_slice(self.bytes, self.offset + 4))
         } else {
             None
         }
@@ -508,43 +509,56 @@ impl<'a> fmt::Debug for OpcodeToken1<'a> {
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub struct OperandToken1<'a> {
-    pub word: *const u32,
-    _phantom: PhantomData<&'a ()>,
+    bytes: &'a [u8],
+    offset: usize,
 }
 
 impl<'a> OperandToken1<'a> {
-    pub fn from_word(word: *const u32) -> Self {
-        OperandToken1 {
-            word,
-            _phantom: PhantomData,
-        }
+    pub fn from_slice(bytes: &'a [u8], offset: usize) -> Self {
+        OperandToken1 { bytes, offset }
+    }
+
+    fn word(&self, n: usize) -> u32 {
+        LittleEndian::read_u32(&self.bytes[self.offset + n * 4..])
     }
 
     pub fn get_operand_modifier(&self) -> OperandModifier {
-        OperandModifier::from_word(unsafe { *self.word })
+        OperandModifier::from_word(self.word(0))
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub struct OperandToken0<'a> {
-    pub word: *const u32,
-    _phantom: PhantomData<&'a ()>,
+    bytes: &'a [u8],
+    offset: usize,
 }
 
 impl<'a> OperandToken0<'a> {
-    pub fn from_word(word: *const u32) -> Self {
-        OperandToken0 {
-            word,
-            _phantom: PhantomData,
-        }
+    pub fn from_slice(bytes: &'a [u8], offset: usize) -> Self {
+        OperandToken0 { bytes, offset }
+    }
+
+    fn word(&self, n: usize) -> u32 {
+        LittleEndian::read_u32(&self.bytes[self.offset + n * 4..])
+    }
+
+    pub fn raw_word(&self) -> u32 {
+        self.word(0)
+    }
+
+    fn word_at_offset(&self, word_offset: u32) -> u32 {
+        LittleEndian::read_u32(&self.bytes[self.offset + (word_offset as usize) * 4..])
+    }
+
+    fn u64_at_offset(&self, word_offset: u32) -> u64 {
+        LittleEndian::read_u64(&self.bytes[self.offset + (word_offset as usize) * 4..])
     }
 
     pub fn parse<'b>(decoder: &mut decoder::Decoder<'b>) -> OperandToken0<'b> {
-        let operand = OperandToken0::from_word(decoder.read_u32_address());
+        let (bytes, offset) = decoder.read_u32_slice();
+        let operand = OperandToken0::from_slice(bytes, offset);
 
         if operand.is_extended() {
             decoder.skip(4);
@@ -555,8 +569,10 @@ impl<'a> OperandToken0<'a> {
                 let ty = operand.get_operand_type();
 
                 match ty {
-                    OperandType::Immediate32 | OperandType::Immediate64 => operand.get_num_components_u32(),
-                    _ => 0
+                    OperandType::Immediate32 | OperandType::Immediate64 => {
+                        operand.get_num_components_u32()
+                    }
+                    _ => 0,
                 }
             }
             IndexDimension::D1 => 1,
@@ -564,28 +580,27 @@ impl<'a> OperandToken0<'a> {
             IndexDimension::D3 => 3,
         };
 
-
         for i in 0..len {
             let repr = operand.get_index_representation(i);
 
             match repr {
                 IndexRepresentation::Immediate32 => {
                     decoder.skip(4);
-                },
+                }
                 IndexRepresentation::Immediate64 => {
                     decoder.skip(8);
-                },
+                }
                 IndexRepresentation::Relative => {
                     let _ = OperandToken0::parse(decoder);
                 }
                 IndexRepresentation::Immediate32PlusRelative => {
                     decoder.skip(4);
                     let _ = OperandToken0::parse(decoder);
-                },
+                }
                 IndexRepresentation::Immediate64PlusRelative => {
                     decoder.skip(8);
                     let _ = OperandToken0::parse(decoder);
-                },
+                }
             }
         }
 
@@ -593,7 +608,7 @@ impl<'a> OperandToken0<'a> {
     }
 
     pub fn len(&self) -> u32 {
-        let mut len = 0;
+        let mut len: u32 = 0;
         if self.is_extended() {
             len += 1;
         }
@@ -603,8 +618,10 @@ impl<'a> OperandToken0<'a> {
                 let ty = self.get_operand_type();
 
                 match ty {
-                    OperandType::Immediate32 | OperandType::Immediate64 => self.get_num_components_u32(),
-                    _ => 0
+                    OperandType::Immediate32 | OperandType::Immediate64 => {
+                        self.get_num_components_u32()
+                    }
+                    _ => 0,
                 }
             }
             IndexDimension::D1 => 1,
@@ -612,28 +629,30 @@ impl<'a> OperandToken0<'a> {
             IndexDimension::D3 => 3,
         };
 
-
         for i in 0..dim_len {
             let repr = self.get_index_representation(i);
 
             match repr {
                 IndexRepresentation::Immediate32 => {
                     len += 1;
-                },
+                }
                 IndexRepresentation::Immediate64 => {
                     len += 2;
-                },
+                }
                 IndexRepresentation::Relative => {
-                    len += OperandToken0::from_word(unsafe { self.word.offset(len as isize) }).len();
+                    len += OperandToken0::from_slice(self.bytes, self.offset + (len as usize) * 4)
+                        .len();
                 }
                 IndexRepresentation::Immediate32PlusRelative => {
                     len += 1;
-                    len += OperandToken0::from_word(unsafe { self.word.offset(len as isize) }).len();
-                },
+                    len += OperandToken0::from_slice(self.bytes, self.offset + (len as usize) * 4)
+                        .len();
+                }
                 IndexRepresentation::Immediate64PlusRelative => {
                     len += 2;
-                    len += OperandToken0::from_word(unsafe { self.word.offset(len as isize) }).len();
-                },
+                    len += OperandToken0::from_slice(self.bytes, self.offset + (len as usize) * 4)
+                        .len();
+                }
             }
         }
 
@@ -646,20 +665,17 @@ impl<'a> OperandToken0<'a> {
 
     pub fn get_extended_operand(&self) -> Option<OperandToken1<'a>> {
         if self.is_extended() {
-            Some(OperandToken1 {
-                word: unsafe { self.word.offset(1) },
-                _phantom: self._phantom,
-            })
+            Some(OperandToken1::from_slice(self.bytes, self.offset + 4))
         } else {
             None
         }
     }
 
-    fn get_immediate_offset(&self) -> *const u32 {
+    fn get_immediate_word_offset(&self) -> u32 {
         if self.is_extended() {
-            unsafe { self.word.offset(2) }
+            2
         } else {
-            unsafe { self.word.offset(1) }
+            1
         }
     }
 
@@ -671,10 +687,12 @@ impl<'a> OperandToken0<'a> {
                 let ty = self.get_operand_type();
 
                 match ty {
-                    OperandType::Immediate32 | OperandType::Immediate64 => self.get_num_components_u32(),
-                    _ => 0
+                    OperandType::Immediate32 | OperandType::Immediate64 => {
+                        self.get_num_components_u32()
+                    }
+                    _ => 0,
                 }
-            },
+            }
             IndexDimension::D1 => 1,
             IndexDimension::D2 => 2,
             IndexDimension::D3 => 3,
@@ -693,17 +711,19 @@ impl<'a> OperandToken0<'a> {
                 let ty = self.get_operand_type();
 
                 match ty {
-                    OperandType::Immediate32 | OperandType::Immediate64 => self.get_num_components_u32(),
-                    _ => 0
+                    OperandType::Immediate32 | OperandType::Immediate64 => {
+                        self.get_num_components_u32()
+                    }
+                    _ => 0,
                 }
-            },
+            }
             IndexDimension::D1 => 1,
             IndexDimension::D2 => 2,
             IndexDimension::D3 => 3,
         };
 
-        let imm = self.get_immediate_offset();
-        let mut offset = 0;
+        let imm_base = self.get_immediate_word_offset();
+        let mut word_offset: u32 = 0;
 
         use self::IndexRepresentation::*;
 
@@ -713,52 +733,67 @@ impl<'a> OperandToken0<'a> {
             if i == index {
                 match repr {
                     Immediate32 => {
-                        return Immediate::U32(
-                            unsafe { *imm.offset(offset as isize) }
-                        );
-                    },
+                        return Immediate::U32(self.word_at_offset(imm_base + word_offset));
+                    }
                     Immediate64 => {
-                        return Immediate::U64(
-                            unsafe { *(imm.offset(offset as isize) as *const u64) }
-                        );
-                    },
+                        return Immediate::U64(self.u64_at_offset(imm_base + word_offset));
+                    }
                     Relative => {
-                        return Immediate::Relative(
-                            OperandToken0::from_word(unsafe { imm.offset(offset as isize) })
-                        );
-                    },
+                        return Immediate::Relative(OperandToken0::from_slice(
+                            self.bytes,
+                            self.offset + ((imm_base + word_offset) as usize) * 4,
+                        ));
+                    }
                     Immediate32PlusRelative => {
                         return Immediate::U32Relative(
-                            unsafe { *imm.offset(offset as isize) },
-                            OperandToken0::from_word(unsafe { imm.offset(1 + offset as isize) })
+                            self.word_at_offset(imm_base + word_offset),
+                            OperandToken0::from_slice(
+                                self.bytes,
+                                self.offset + ((imm_base + word_offset + 1) as usize) * 4,
+                            ),
                         );
-                    },
+                    }
                     Immediate64PlusRelative => {
                         return Immediate::U64Relative(
-                            unsafe { *(imm.offset(offset as isize) as *const u64) },
-                            OperandToken0::from_word(unsafe { imm.offset(2 + offset as isize) })
+                            self.u64_at_offset(imm_base + word_offset),
+                            OperandToken0::from_slice(
+                                self.bytes,
+                                self.offset + ((imm_base + word_offset + 2) as usize) * 4,
+                            ),
                         );
-                    },
+                    }
                 }
             } else {
                 match repr {
                     Immediate32 => {
-                        offset += 1;
-                    },
+                        word_offset += 1;
+                    }
                     Immediate64 => {
-                        offset += 2;
-                    },
+                        word_offset += 2;
+                    }
                     Relative => {
-                        offset += OperandToken0::from_word(unsafe { imm.offset(offset as isize) }).len();
-                    },
+                        word_offset += OperandToken0::from_slice(
+                            self.bytes,
+                            self.offset + ((imm_base + word_offset) as usize) * 4,
+                        )
+                        .len();
+                    }
                     Immediate32PlusRelative => {
-                        offset += 1;
-                        offset += OperandToken0::from_word(unsafe { imm.offset(offset as isize) }).len();
-                    },
+                        word_offset += 1;
+                        word_offset += OperandToken0::from_slice(
+                            self.bytes,
+                            self.offset + ((imm_base + word_offset) as usize) * 4,
+                        )
+                        .len();
+                    }
                     Immediate64PlusRelative => {
-                        offset += 2;
-                        offset += OperandToken0::from_word(unsafe { imm.offset(offset as isize) }).len();
-                    },
+                        word_offset += 2;
+                        word_offset += OperandToken0::from_slice(
+                            self.bytes,
+                            self.offset + ((imm_base + word_offset) as usize) * 4,
+                        )
+                        .len();
+                    }
                 }
             }
         }
@@ -767,46 +802,51 @@ impl<'a> OperandToken0<'a> {
     }
 
     pub fn is_extended(&self) -> bool {
-        DECODE_IS_D3D10_SB_OPERAND_EXTENDED(unsafe { *self.word }) != 0
+        DECODE_IS_D3D10_SB_OPERAND_EXTENDED(self.word(0)) != 0
     }
 
     pub fn get_num_components(&self) -> NumComponents {
-        match DECODE_D3D10_SB_OPERAND_NUM_COMPONENTS(unsafe { *self.word }) {
+        match DECODE_D3D10_SB_OPERAND_NUM_COMPONENTS(self.word(0)) {
             0 => NumComponents::Zero,
             1 => NumComponents::One,
             2 => NumComponents::Four,
             3 => NumComponents::N,
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 
     pub fn get_num_components_u32(&self) -> u32 {
-        match DECODE_D3D10_SB_OPERAND_NUM_COMPONENTS(unsafe { *self.word }) {
+        match DECODE_D3D10_SB_OPERAND_NUM_COMPONENTS(self.word(0)) {
             0 => 0,
             1 => 1,
             2 => 4,
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 
     pub fn get_component_select_mode(&self) -> ComponentSelectMode {
-        match DECODE_D3D10_SB_OPERAND_4_COMPONENT_SELECTION_MODE(unsafe { *self.word }) {
+        match DECODE_D3D10_SB_OPERAND_4_COMPONENT_SELECTION_MODE(self.word(0)) {
             0 => ComponentSelectMode::Mask,
             1 => ComponentSelectMode::Swizzle,
             2 => ComponentSelectMode::Select1,
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 
     pub fn get_component_mask(&self) -> ComponentMask {
-        ComponentMask::from_bits_truncate(DECODE_D3D10_SB_OPERAND_4_COMPONENT_MASK(unsafe { *self.word }))
+        ComponentMask::from_bits_truncate(DECODE_D3D10_SB_OPERAND_4_COMPONENT_MASK(self.word(0)))
     }
 
     pub fn get_component_swizzle(&self) -> ComponentSwizzle {
-        let x = DECODE_D3D10_SB_OPERAND_4_COMPONENT_SWIZZLE_SOURCE(unsafe { *self.word }, D3D10_SB_4_COMPONENT_X) as u8;
-        let y = DECODE_D3D10_SB_OPERAND_4_COMPONENT_SWIZZLE_SOURCE(unsafe { *self.word }, D3D10_SB_4_COMPONENT_Y) as u8;
-        let z = DECODE_D3D10_SB_OPERAND_4_COMPONENT_SWIZZLE_SOURCE(unsafe { *self.word }, D3D10_SB_4_COMPONENT_Z) as u8;
-        let w = DECODE_D3D10_SB_OPERAND_4_COMPONENT_SWIZZLE_SOURCE(unsafe { *self.word }, D3D10_SB_4_COMPONENT_W) as u8;
+        let w0 = self.word(0);
+        let x =
+            DECODE_D3D10_SB_OPERAND_4_COMPONENT_SWIZZLE_SOURCE(w0, D3D10_SB_4_COMPONENT_X) as u8;
+        let y =
+            DECODE_D3D10_SB_OPERAND_4_COMPONENT_SWIZZLE_SOURCE(w0, D3D10_SB_4_COMPONENT_Y) as u8;
+        let z =
+            DECODE_D3D10_SB_OPERAND_4_COMPONENT_SWIZZLE_SOURCE(w0, D3D10_SB_4_COMPONENT_Z) as u8;
+        let w =
+            DECODE_D3D10_SB_OPERAND_4_COMPONENT_SWIZZLE_SOURCE(w0, D3D10_SB_4_COMPONENT_W) as u8;
 
         ComponentSwizzle(
             ComponentName::from_word(x),
@@ -817,7 +857,7 @@ impl<'a> OperandToken0<'a> {
     }
 
     pub fn get_operand_type(&self) -> OperandType {
-        match DECODE_D3D10_SB_OPERAND_TYPE(unsafe { *self.word }) {
+        match DECODE_D3D10_SB_OPERAND_TYPE(self.word(0)) {
             0 => OperandType::Temp,
             1 => OperandType::Input,
             2 => OperandType::Output,
@@ -864,7 +904,7 @@ impl<'a> OperandToken0<'a> {
     }
 
     pub fn get_index_dimension(&self) -> IndexDimension {
-        match DECODE_D3D10_SB_OPERAND_INDEX_DIMENSION(unsafe { *self.word }) {
+        match DECODE_D3D10_SB_OPERAND_INDEX_DIMENSION(self.word(0)) {
             0 => IndexDimension::D0,
             1 => IndexDimension::D1,
             2 => IndexDimension::D2,
@@ -874,7 +914,7 @@ impl<'a> OperandToken0<'a> {
     }
 
     pub fn get_index_representation(&self, index: u32) -> IndexRepresentation {
-        match DECODE_D3D10_SB_OPERAND_INDEX_REPRESENTATION(index, unsafe { *self.word }) {
+        match DECODE_D3D10_SB_OPERAND_INDEX_REPRESENTATION(index, self.word(0)) {
             0 => IndexRepresentation::Immediate32,
             1 => IndexRepresentation::Immediate64,
             2 => IndexRepresentation::Relative,
@@ -890,7 +930,7 @@ use std::fmt;
 impl<'a> fmt::Debug for OperandToken0<'a> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.debug_struct("OperandToken0")
-            .field("Raw", &unsafe { *self.word })
+            .field("Raw", &self.word(0))
             .field("NumComponents", &self.get_num_components())
             .field("ComponentSelect", &self.get_component_select_mode())
             .field("ComponentMask", &self.get_component_mask())
@@ -951,7 +991,7 @@ impl<'a> DclInput<'a> {
     pub fn get_input_register(&self) -> u32 {
         match self.operand.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 }
@@ -965,7 +1005,7 @@ impl<'a> DclInputPs<'a> {
     pub fn get_input_register(&self) -> u32 {
         match self.operand.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 }
@@ -979,7 +1019,7 @@ impl<'a> DclOutput<'a> {
     pub fn get_output_register(&self) -> u32 {
         match self.operand.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 }
@@ -995,21 +1035,21 @@ impl<'a> DclConstantBuffer<'a> {
         match self.access {
             0 => ConstantBufferIndexPattern::Immediate,
             1 => ConstantBufferIndexPattern::Dynamic,
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 
     pub fn get_binding(&self) -> u32 {
         match self.operand.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 
     pub fn get_size(&self) -> u32 {
         match self.operand.get_immediate(1) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 }
@@ -1024,7 +1064,7 @@ impl<'a> DclResource<'a> {
     pub fn get_register(&self) -> u32 {
         match self.register.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 }
@@ -1038,7 +1078,7 @@ impl<'a> DclSampler<'a> {
     pub fn get_register(&self) -> u32 {
         match self.operand.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 }
@@ -1053,12 +1093,12 @@ impl<'a> DclOutputSiv<'a> {
     pub fn get_output_register(&self) -> u32 {
         match self.operand.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 
     pub fn get_system_name(&self) -> NameToken {
-        NameToken::from_word(DECODE_D3D10_SB_NAME(unsafe { *self.operand_2.word }))
+        NameToken::from_word(DECODE_D3D10_SB_NAME(self.operand_2.raw_word()))
     }
 }
 
@@ -1072,16 +1112,14 @@ impl<'a> DclOutputSgv<'a> {
     pub fn get_output_register(&self) -> u32 {
         match self.operand.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 
     pub fn get_system_name(&self) -> NameToken {
-        NameToken::from_word(DECODE_D3D10_SB_NAME(unsafe { *self.operand_2.word }))
+        NameToken::from_word(DECODE_D3D10_SB_NAME(self.operand_2.raw_word()))
     }
 }
-
-
 
 #[derive(Debug)]
 pub struct DclInputPsSiv<'a> {
@@ -1093,12 +1131,12 @@ impl<'a> DclInputPsSiv<'a> {
     pub fn get_input_register(&self) -> u32 {
         match self.operand.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 
     pub fn get_system_name(&self) -> NameToken {
-        NameToken::from_word(DECODE_D3D10_SB_NAME(unsafe { *self.operand_2.word }))
+        NameToken::from_word(DECODE_D3D10_SB_NAME(self.operand_2.raw_word()))
     }
 }
 
@@ -1112,12 +1150,12 @@ impl<'a> DclInputPsSgv<'a> {
     pub fn get_input_register(&self) -> u32 {
         match self.operand.get_immediate(0) {
             Immediate::U32(reg) => reg,
-            _ => !0
+            _ => !0,
         }
     }
 
     pub fn get_system_name(&self) -> NameToken {
-        NameToken::from_word(DECODE_D3D10_SB_NAME(unsafe { *self.operand_2.word }))
+        NameToken::from_word(DECODE_D3D10_SB_NAME(self.operand_2.raw_word()))
     }
 }
 
@@ -1755,7 +1793,7 @@ pub struct Udiv<'a> {
 #[derive(Debug)]
 pub struct CustomData {
     pub class: u32,
-    pub length: u32,  // in DWORDs, including header
+    pub length: u32, // in DWORDs, including header
 }
 
 #[repr(C)]
@@ -1780,7 +1818,7 @@ impl ShexHeader {
             minor,
             major,
             program_type,
-            instruction_length
+            instruction_length,
         })
     }
 }
@@ -1915,12 +1953,13 @@ pub enum Operands<'a> {
     Udiv(Udiv<'a>),
     CustomData(CustomData),
     Ret,
-    Unknown
+    Unknown,
 }
 
 impl<'a> SparseInstruction<'a> {
     pub fn parse<'b>(decoder: &'b mut decoder::Decoder) -> SparseInstruction<'b> {
-        let opcode = OpcodeToken0::from_word(decoder.read_u32_address());
+        let (bytes, offset) = decoder.read_u32_slice();
+        let opcode = OpcodeToken0::from_slice(bytes, offset);
         let ty = opcode.get_opcode_type();
         let len = opcode.get_instruction_length();
 
@@ -1933,555 +1972,387 @@ impl<'a> SparseInstruction<'a> {
         }
 
         let operands = match ty {
-            D3D10_SB_OPCODE_DCL_GLOBAL_FLAGS => {
-                Operands::DclGlobalFlags(DclGlobalFlags {
-                    global_flags: DECODE_D3D10_SB_GLOBAL_FLAGS(unsafe { *opcode.word }),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_INPUT => {
-                Operands::DclInput(DclInput {
-                    operand: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_INPUT_PS => {
-                Operands::DclInputPs(DclInputPs {
-                    operand: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_INPUT_PS_SIV => {
-                Operands::DclInputPsSiv(DclInputPsSiv {
-                    operand: OperandToken0::parse(decoder),
-                    operand_2: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_INPUT_PS_SGV => {
-                Operands::DclInputPsSgv(DclInputPsSgv {
-                    operand: OperandToken0::parse(decoder),
-                    operand_2: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_OUTPUT => {
-                Operands::DclOutput(DclOutput {
-                    operand: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_CONSTANT_BUFFER => {
-                Operands::DclConstantBuffer(DclConstantBuffer {
-                    operand: OperandToken0::parse(decoder),
-                    access: DECODE_D3D10_SB_CONSTANT_BUFFER_ACCESS_PATTERN(unsafe { *opcode.word }),
-                })
-            }
+            D3D10_SB_OPCODE_DCL_GLOBAL_FLAGS => Operands::DclGlobalFlags(DclGlobalFlags {
+                global_flags: DECODE_D3D10_SB_GLOBAL_FLAGS(opcode.raw_word()),
+            }),
+            D3D10_SB_OPCODE_DCL_INPUT => Operands::DclInput(DclInput {
+                operand: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DCL_INPUT_PS => Operands::DclInputPs(DclInputPs {
+                operand: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DCL_INPUT_PS_SIV => Operands::DclInputPsSiv(DclInputPsSiv {
+                operand: OperandToken0::parse(decoder),
+                operand_2: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DCL_INPUT_PS_SGV => Operands::DclInputPsSgv(DclInputPsSgv {
+                operand: OperandToken0::parse(decoder),
+                operand_2: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DCL_OUTPUT => Operands::DclOutput(DclOutput {
+                operand: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DCL_CONSTANT_BUFFER => Operands::DclConstantBuffer(DclConstantBuffer {
+                operand: OperandToken0::parse(decoder),
+                access: DECODE_D3D10_SB_CONSTANT_BUFFER_ACCESS_PATTERN(opcode.raw_word()),
+            }),
             D3D10_SB_OPCODE_DCL_RESOURCE => {
+                let register = OperandToken0::parse(decoder);
+                let (bytes, offset) = decoder.read_u32_slice();
                 Operands::DclResource(DclResource {
-                    register: OperandToken0::parse(decoder),
-                    return_type: ResourceReturnTypeToken0::from_word(decoder.read_u32_address()),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_SAMPLER => {
-                Operands::DclSampler(DclSampler {
-                    operand: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_TEMPS => {
-                Operands::DclTemps(DclTemps {
-                    register_count: decoder.read_u32(),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_INDEXABLE_TEMP => {
-                Operands::DclIndexableTemp(DclIndexableTemp {
-                    register_index: decoder.read_u32(),
-                    register_count: decoder.read_u32(),
-                    num_components: decoder.read_u32(),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_OUTPUT_SIV => {
-                Operands::DclOutputSiv(DclOutputSiv {
-                    operand: OperandToken0::parse(decoder),
-                    operand_2: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_OUTPUT_SGV => {
-                Operands::DclOutputSgv(DclOutputSgv {
-                    operand: OperandToken0::parse(decoder),
-                    operand_2: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ADD => {
-                Operands::Add(Add {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_AND => {
-                Operands::And(And {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_MUL => {
-                Operands::Mul(Mul {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_MAD => {
-                Operands::Mad(Mad {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                    c: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_MOV => {
-                Operands::Mov(Mov {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ITOF => {
-                Operands::Itof(Itof {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_UTOF => {
-                Operands::Utof(Utof {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_FTOU => {
-                Operands::Ftou(Ftou {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_IF => {
-                Operands::If(If {
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ELSE => {
-                Operands::Else
-            }
-            D3D10_SB_OPCODE_ENDIF => {
-                Operands::EndIf
-            }
-            D3D10_SB_OPCODE_LOOP => {
-                Operands::Loop
-            }
-            D3D10_SB_OPCODE_ENDLOOP => {
-                Operands::EndLoop
-            }
-            D3D10_SB_OPCODE_SWITCH => {
-                Operands::Switch(Switch {
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_CASE => {
-                Operands::Case(Case {
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DEFAULT => {
-                Operands::Default
-            }
-            D3D10_SB_OPCODE_ENDSWITCH => {
-                Operands::EndSwitch
-            }
-            D3D10_SB_OPCODE_BREAK => {
-                Operands::Break
-            }
-            D3D10_SB_OPCODE_BREAKC => {
-                Operands::BreakC(BreakC {
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_SAMPLE => {
-                Operands::Sample(Sample {
-                    dst: OperandToken0::parse(decoder),
-                    src_address: OperandToken0::parse(decoder),
-                    src_resource: OperandToken0::parse(decoder),
-                    src_sampler: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_SAMPLE_L => {
-                Operands::SampleL(SampleL {
-                    dst: OperandToken0::parse(decoder),
-                    src_address: OperandToken0::parse(decoder),
-                    src_resource: OperandToken0::parse(decoder),
-                    src_sampler: OperandToken0::parse(decoder),
-                    src_lod: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_RET => {
-                Operands::Ret
-            }
-            D3D10_SB_OPCODE_DIV => {
-                Operands::Div(Div {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DP2 => {
-                Operands::Dp2(Dp2 {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DP3 => {
-                Operands::Dp3(Dp3 {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DP4 => {
-                Operands::Dp4(Dp4 {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_FRC => {
-                Operands::Frc(Frc {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_FTOI => {
-                Operands::Ftoi(Ftoi {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_IADD => {
-                Operands::Iadd(Iadd {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_IEQ => {
-                Operands::Ieq(Ieq {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_IGE => {
-                Operands::Ige(Ige {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ILT => {
-                Operands::Ilt(Ilt {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_INE => {
-                Operands::Ine(Ine {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_LD => {
-                Operands::Ld(Ld {
-                    dst: OperandToken0::parse(decoder),
-                    src_address: OperandToken0::parse(decoder),
-                    src_resource: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DCL_INPUT_SGV => {
-                Operands::DclInputSgv(DclInputSgv {
-                    operand: OperandToken0::parse(decoder),
-                    operand_2: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_IMUL => {
-                Operands::Imul(Imul {
-                    dst_hi: OperandToken0::parse(decoder),
-                    dst_lo: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ISHL => {
-                Operands::Ishl(Ishl {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ISHR => {
-                Operands::Ishr(Ishr {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_LD_MS => {
-                Operands::LdMs(LdMs {
-                    dst: OperandToken0::parse(decoder),
-                    src_address: OperandToken0::parse(decoder),
-                    src_resource: OperandToken0::parse(decoder),
-                    sample_index: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_LT => {
-                Operands::Lt(Lt {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_GE => {
-                Operands::Ge(Ge {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_EQ => {
-                Operands::Eq(Eq {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_NE => {
-                Operands::Ne(Ne {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_MOVC => {
-                Operands::Movc(Movc {
-                    dst: OperandToken0::parse(decoder),
-                    condition: OperandToken0::parse(decoder),
-                    src_true: OperandToken0::parse(decoder),
-                    src_false: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_OR => {
-                Operands::Or(Or {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_XOR => {
-                Operands::Xor(Xor {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_NOT => {
-                Operands::Not(Not {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_SQRT => {
-                Operands::Sqrt(Sqrt {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_RSQ => {
-                Operands::Rsq(Rsq {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_MIN => {
-                Operands::Min(Min {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_MAX => {
-                Operands::Max(Max {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ROUND_NE => {
-                Operands::RoundNe(RoundNe {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ROUND_NI => {
-                Operands::RoundNi(RoundNi {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ROUND_PI => {
-                Operands::RoundPi(RoundPi {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ROUND_Z => {
-                Operands::RoundZ(RoundZ {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_SINCOS => {
-                Operands::Sincos(Sincos {
-                    dst_sin: OperandToken0::parse(decoder),
-                    dst_cos: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_EXP => {
-                Operands::Exp(Exp {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_LOG => {
-                Operands::Log(Log {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DERIV_RTX => {
-                Operands::DerivRtx(Deriv {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DERIV_RTY => {
-                Operands::DerivRty(Deriv {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_DISCARD => {
-                Operands::Discard(Discard {
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_IMAD => {
-                Operands::Imad(Imad {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                    c: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_RCP => {
-                Operands::Rcp(Rcp {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_DERIV_RTX_COARSE => {
-                Operands::DerivRtxCoarse(Deriv {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_DERIV_RTY_COARSE => {
-                Operands::DerivRtyCoarse(Deriv {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_DERIV_RTX_FINE => {
-                Operands::DerivRtxFine(Deriv {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_DERIV_RTY_FINE => {
-                Operands::DerivRtyFine(Deriv {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
+                    register,
+                    return_type: ResourceReturnTypeToken0::from_slice(bytes, offset),
+                })
+            }
+            D3D10_SB_OPCODE_DCL_SAMPLER => Operands::DclSampler(DclSampler {
+                operand: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DCL_TEMPS => Operands::DclTemps(DclTemps {
+                register_count: decoder.read_u32(),
+            }),
+            D3D10_SB_OPCODE_DCL_INDEXABLE_TEMP => Operands::DclIndexableTemp(DclIndexableTemp {
+                register_index: decoder.read_u32(),
+                register_count: decoder.read_u32(),
+                num_components: decoder.read_u32(),
+            }),
+            D3D10_SB_OPCODE_DCL_OUTPUT_SIV => Operands::DclOutputSiv(DclOutputSiv {
+                operand: OperandToken0::parse(decoder),
+                operand_2: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DCL_OUTPUT_SGV => Operands::DclOutputSgv(DclOutputSgv {
+                operand: OperandToken0::parse(decoder),
+                operand_2: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ADD => Operands::Add(Add {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_AND => Operands::And(And {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_MUL => Operands::Mul(Mul {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_MAD => Operands::Mad(Mad {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+                c: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_MOV => Operands::Mov(Mov {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ITOF => Operands::Itof(Itof {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_UTOF => Operands::Utof(Utof {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_FTOU => Operands::Ftou(Ftou {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_IF => Operands::If(If {
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ELSE => Operands::Else,
+            D3D10_SB_OPCODE_ENDIF => Operands::EndIf,
+            D3D10_SB_OPCODE_LOOP => Operands::Loop,
+            D3D10_SB_OPCODE_ENDLOOP => Operands::EndLoop,
+            D3D10_SB_OPCODE_SWITCH => Operands::Switch(Switch {
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_CASE => Operands::Case(Case {
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DEFAULT => Operands::Default,
+            D3D10_SB_OPCODE_ENDSWITCH => Operands::EndSwitch,
+            D3D10_SB_OPCODE_BREAK => Operands::Break,
+            D3D10_SB_OPCODE_BREAKC => Operands::BreakC(BreakC {
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_SAMPLE => Operands::Sample(Sample {
+                dst: OperandToken0::parse(decoder),
+                src_address: OperandToken0::parse(decoder),
+                src_resource: OperandToken0::parse(decoder),
+                src_sampler: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_SAMPLE_L => Operands::SampleL(SampleL {
+                dst: OperandToken0::parse(decoder),
+                src_address: OperandToken0::parse(decoder),
+                src_resource: OperandToken0::parse(decoder),
+                src_sampler: OperandToken0::parse(decoder),
+                src_lod: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_RET => Operands::Ret,
+            D3D10_SB_OPCODE_DIV => Operands::Div(Div {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DP2 => Operands::Dp2(Dp2 {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DP3 => Operands::Dp3(Dp3 {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DP4 => Operands::Dp4(Dp4 {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_FRC => Operands::Frc(Frc {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_FTOI => Operands::Ftoi(Ftoi {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_IADD => Operands::Iadd(Iadd {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_IEQ => Operands::Ieq(Ieq {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_IGE => Operands::Ige(Ige {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ILT => Operands::Ilt(Ilt {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_INE => Operands::Ine(Ine {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_LD => Operands::Ld(Ld {
+                dst: OperandToken0::parse(decoder),
+                src_address: OperandToken0::parse(decoder),
+                src_resource: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DCL_INPUT_SGV => Operands::DclInputSgv(DclInputSgv {
+                operand: OperandToken0::parse(decoder),
+                operand_2: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_IMUL => Operands::Imul(Imul {
+                dst_hi: OperandToken0::parse(decoder),
+                dst_lo: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ISHL => Operands::Ishl(Ishl {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ISHR => Operands::Ishr(Ishr {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_LD_MS => Operands::LdMs(LdMs {
+                dst: OperandToken0::parse(decoder),
+                src_address: OperandToken0::parse(decoder),
+                src_resource: OperandToken0::parse(decoder),
+                sample_index: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_LT => Operands::Lt(Lt {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_GE => Operands::Ge(Ge {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_EQ => Operands::Eq(Eq {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_NE => Operands::Ne(Ne {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_MOVC => Operands::Movc(Movc {
+                dst: OperandToken0::parse(decoder),
+                condition: OperandToken0::parse(decoder),
+                src_true: OperandToken0::parse(decoder),
+                src_false: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_OR => Operands::Or(Or {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_XOR => Operands::Xor(Xor {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_NOT => Operands::Not(Not {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_SQRT => Operands::Sqrt(Sqrt {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_RSQ => Operands::Rsq(Rsq {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_MIN => Operands::Min(Min {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_MAX => Operands::Max(Max {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ROUND_NE => Operands::RoundNe(RoundNe {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ROUND_NI => Operands::RoundNi(RoundNi {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ROUND_PI => Operands::RoundPi(RoundPi {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ROUND_Z => Operands::RoundZ(RoundZ {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_SINCOS => Operands::Sincos(Sincos {
+                dst_sin: OperandToken0::parse(decoder),
+                dst_cos: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_EXP => Operands::Exp(Exp {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_LOG => Operands::Log(Log {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DERIV_RTX => Operands::DerivRtx(Deriv {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DERIV_RTY => Operands::DerivRty(Deriv {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_DISCARD => Operands::Discard(Discard {
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_IMAD => Operands::Imad(Imad {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+                c: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_RCP => Operands::Rcp(Rcp {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_DERIV_RTX_COARSE => Operands::DerivRtxCoarse(Deriv {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_DERIV_RTY_COARSE => Operands::DerivRtyCoarse(Deriv {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_DERIV_RTX_FINE => Operands::DerivRtxFine(Deriv {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_DERIV_RTY_FINE => Operands::DerivRtyFine(Deriv {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
             D3D11_SB_OPCODE_DCL_RESOURCE_STRUCTURED => {
                 Operands::DclResourceStructured(DclResourceStructured {
                     operand: OperandToken0::parse(decoder),
                     stride: decoder.read_u32(),
                 })
             }
-            D3D11_SB_OPCODE_LD_STRUCTURED => {
-                Operands::LdStructured(LdStructured {
-                    dst: OperandToken0::parse(decoder),
-                    src_address: OperandToken0::parse(decoder),
-                    src_byte_offset: OperandToken0::parse(decoder),
-                    src_resource: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_SAMPLE_B => {
-                Operands::SampleB(SampleB {
-                    dst: OperandToken0::parse(decoder),
-                    src_address: OperandToken0::parse(decoder),
-                    src_resource: OperandToken0::parse(decoder),
-                    src_sampler: OperandToken0::parse(decoder),
-                    src_bias: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_ULT => {
-                Operands::Ult(Ult {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_UGE => {
-                Operands::Uge(Uge {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_USHR => {
-                Operands::Ushr(Ushr {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_BFI => {
-                Operands::Bfi(Bfi {
-                    dst: OperandToken0::parse(decoder),
-                    width: OperandToken0::parse(decoder),
-                    offset: OperandToken0::parse(decoder),
-                    src0: OperandToken0::parse(decoder),
-                    src1: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_DCL_THREAD_GROUP => {
-                Operands::DclThreadGroup(DclThreadGroup {
-                    x: decoder.read_u32(),
-                    y: decoder.read_u32(),
-                    z: decoder.read_u32(),
-                })
-            }
+            D3D11_SB_OPCODE_LD_STRUCTURED => Operands::LdStructured(LdStructured {
+                dst: OperandToken0::parse(decoder),
+                src_address: OperandToken0::parse(decoder),
+                src_byte_offset: OperandToken0::parse(decoder),
+                src_resource: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_SAMPLE_B => Operands::SampleB(SampleB {
+                dst: OperandToken0::parse(decoder),
+                src_address: OperandToken0::parse(decoder),
+                src_resource: OperandToken0::parse(decoder),
+                src_sampler: OperandToken0::parse(decoder),
+                src_bias: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_ULT => Operands::Ult(Ult {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_UGE => Operands::Uge(Uge {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_USHR => Operands::Ushr(Ushr {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_BFI => Operands::Bfi(Bfi {
+                dst: OperandToken0::parse(decoder),
+                width: OperandToken0::parse(decoder),
+                offset: OperandToken0::parse(decoder),
+                src0: OperandToken0::parse(decoder),
+                src1: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_DCL_THREAD_GROUP => Operands::DclThreadGroup(DclThreadGroup {
+                x: decoder.read_u32(),
+                y: decoder.read_u32(),
+                z: decoder.read_u32(),
+            }),
             D3D11_SB_OPCODE_DCL_UNORDERED_ACCESS_VIEW_TYPED => {
+                let operand = OperandToken0::parse(decoder);
+                let (bytes, offset) = decoder.read_u32_slice();
                 Operands::DclUavTyped(DclUavTyped {
-                    operand: OperandToken0::parse(decoder),
-                    return_type: ResourceReturnTypeToken0::from_word(decoder.read_u32_address()),
+                    operand,
+                    return_type: ResourceReturnTypeToken0::from_slice(bytes, offset),
                 })
             }
             D3D11_SB_OPCODE_DCL_THREAD_GROUP_SHARED_MEMORY_STRUCTURED => {
@@ -2491,86 +2362,66 @@ impl<'a> SparseInstruction<'a> {
                     count: decoder.read_u32(),
                 })
             }
-            D3D11_SB_OPCODE_LD_UAV_TYPED => {
-                Operands::LdUavTyped(LdUavTyped {
-                    dst: OperandToken0::parse(decoder),
-                    src_address: OperandToken0::parse(decoder),
-                    src_uav: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_STORE_UAV_TYPED => {
-                Operands::StoreUavTyped(StoreUavTyped {
-                    dst_uav: OperandToken0::parse(decoder),
-                    dst_address: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_LD_RAW => {
-                Operands::LdRaw(LdRaw {
-                    dst: OperandToken0::parse(decoder),
-                    src_byte_offset: OperandToken0::parse(decoder),
-                    src_resource: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_STORE_RAW => {
-                Operands::StoreRaw(StoreRaw {
-                    dst_resource: OperandToken0::parse(decoder),
-                    dst_byte_offset: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_STORE_STRUCTURED => {
-                Operands::StoreStructured(StoreStructured {
-                    dst: OperandToken0::parse(decoder),
-                    dst_address: OperandToken0::parse(decoder),
-                    dst_byte_offset: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_IMM_ATOMIC_IADD => {
-                Operands::ImmAtomicIadd(ImmAtomicIadd {
-                    dst: OperandToken0::parse(decoder),
-                    dst_uav: OperandToken0::parse(decoder),
-                    dst_address: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_SYNC => {
-                Operands::Sync(Sync {
-                    flags: unsafe { *opcode.word },
-                })
-            }
-            D3D10_SB_OPCODE_IMAX => {
-                Operands::Imax(Imax {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_IMIN => {
-                Operands::Imin(Imin {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_SAMPLE_C_LZ => {
-                Operands::SampleClz(SampleClz {
-                    dst: OperandToken0::parse(decoder),
-                    src_address: OperandToken0::parse(decoder),
-                    src_resource: OperandToken0::parse(decoder),
-                    src_sampler: OperandToken0::parse(decoder),
-                    src_ref_value: OperandToken0::parse(decoder),
-                })
-            }
+            D3D11_SB_OPCODE_LD_UAV_TYPED => Operands::LdUavTyped(LdUavTyped {
+                dst: OperandToken0::parse(decoder),
+                src_address: OperandToken0::parse(decoder),
+                src_uav: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_STORE_UAV_TYPED => Operands::StoreUavTyped(StoreUavTyped {
+                dst_uav: OperandToken0::parse(decoder),
+                dst_address: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_LD_RAW => Operands::LdRaw(LdRaw {
+                dst: OperandToken0::parse(decoder),
+                src_byte_offset: OperandToken0::parse(decoder),
+                src_resource: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_STORE_RAW => Operands::StoreRaw(StoreRaw {
+                dst_resource: OperandToken0::parse(decoder),
+                dst_byte_offset: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_STORE_STRUCTURED => Operands::StoreStructured(StoreStructured {
+                dst: OperandToken0::parse(decoder),
+                dst_address: OperandToken0::parse(decoder),
+                dst_byte_offset: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_IMM_ATOMIC_IADD => Operands::ImmAtomicIadd(ImmAtomicIadd {
+                dst: OperandToken0::parse(decoder),
+                dst_uav: OperandToken0::parse(decoder),
+                dst_address: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_SYNC => Operands::Sync(Sync {
+                flags: opcode.raw_word(),
+            }),
+            D3D10_SB_OPCODE_IMAX => Operands::Imax(Imax {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_IMIN => Operands::Imin(Imin {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_SAMPLE_C_LZ => Operands::SampleClz(SampleClz {
+                dst: OperandToken0::parse(decoder),
+                src_address: OperandToken0::parse(decoder),
+                src_resource: OperandToken0::parse(decoder),
+                src_sampler: OperandToken0::parse(decoder),
+                src_ref_value: OperandToken0::parse(decoder),
+            }),
             D3D10_SB_OPCODE_DCL_GS_OUTPUT_PRIMITIVE_TOPOLOGY => {
                 Operands::DclGsOutputPrimitiveTopology(DclGsOutputPrimitiveTopology {
-                    topology: DECODE_D3D10_SB_GS_OUTPUT_PRIMITIVE_TOPOLOGY(unsafe { *opcode.word }),
+                    topology: DECODE_D3D10_SB_GS_OUTPUT_PRIMITIVE_TOPOLOGY(opcode.raw_word()),
                 })
             }
             D3D10_SB_OPCODE_DCL_GS_INPUT_PRIMITIVE => {
                 Operands::DclGsInputPrimitive(DclGsInputPrimitive {
-                    primitive: DECODE_D3D10_SB_GS_INPUT_PRIMITIVE(unsafe { *opcode.word }),
+                    primitive: DECODE_D3D10_SB_GS_INPUT_PRIMITIVE(opcode.raw_word()),
                 })
             }
             D3D10_SB_OPCODE_DCL_MAX_OUTPUT_VERTEX_COUNT => {
@@ -2578,107 +2429,73 @@ impl<'a> SparseInstruction<'a> {
                     count: decoder.read_u32(),
                 })
             }
-            D3D11_SB_OPCODE_HS_CONTROL_POINT_PHASE => {
-                Operands::HsControlPointPhase
-            }
-            D3D11_SB_OPCODE_EMIT_STREAM => {
-                Operands::EmitStream(EmitStream {
-                    stream: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_CUT_STREAM => {
-                Operands::CutStream(CutStream {
-                    stream: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_F32TOF16 => {
-                Operands::F32toF16(F32toF16 {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_F16TOF32 => {
-                Operands::F16toF32(F16toF32 {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_DCL_STREAM => {
-                Operands::DclStream(DclStream {
-                    stream: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_CALL => {
-                Operands::Call(Call {
-                    label: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_CALLC => {
-                Operands::CallC(CallC {
-                    src: OperandToken0::parse(decoder),
-                    label: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_CONTINUE => {
-                Operands::Continue
-            }
-            D3D10_SB_OPCODE_CONTINUEC => {
-                Operands::ContinueC(ContinueC {
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_EMIT => {
-                Operands::Emit
-            }
-            D3D10_SB_OPCODE_CUT => {
-                Operands::Cut
-            }
-            D3D10_SB_OPCODE_UMAX => {
-                Operands::Umax(Umax {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_UMIN => {
-                Operands::Umin(Umin {
-                    dst: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
-            D3D11_SB_OPCODE_UBFE => {
-                Operands::Ubfe(Ubfe {
-                    dst: OperandToken0::parse(decoder),
-                    width: OperandToken0::parse(decoder),
-                    offset: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
+            D3D11_SB_OPCODE_HS_CONTROL_POINT_PHASE => Operands::HsControlPointPhase,
+            D3D11_SB_OPCODE_EMIT_STREAM => Operands::EmitStream(EmitStream {
+                stream: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_CUT_STREAM => Operands::CutStream(CutStream {
+                stream: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_F32TOF16 => Operands::F32toF16(F32toF16 {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_F16TOF32 => Operands::F16toF32(F16toF32 {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_DCL_STREAM => Operands::DclStream(DclStream {
+                stream: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_CALL => Operands::Call(Call {
+                label: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_CALLC => Operands::CallC(CallC {
+                src: OperandToken0::parse(decoder),
+                label: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_CONTINUE => Operands::Continue,
+            D3D10_SB_OPCODE_CONTINUEC => Operands::ContinueC(ContinueC {
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_EMIT => Operands::Emit,
+            D3D10_SB_OPCODE_CUT => Operands::Cut,
+            D3D10_SB_OPCODE_UMAX => Operands::Umax(Umax {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_UMIN => Operands::Umin(Umin {
+                dst: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
+            D3D11_SB_OPCODE_UBFE => Operands::Ubfe(Ubfe {
+                dst: OperandToken0::parse(decoder),
+                width: OperandToken0::parse(decoder),
+                offset: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
             D3D11_SB_OPCODE_DCL_THREAD_GROUP_SHARED_MEMORY_RAW => {
                 Operands::DclTgsmRaw(DclTgsmRaw {
                     operand: OperandToken0::parse(decoder),
                     byte_count: decoder.read_u32(),
                 })
             }
-            D3D10_SB_OPCODE_INEG => {
-                Operands::Ineg(Ineg {
-                    dst: OperandToken0::parse(decoder),
-                    src: OperandToken0::parse(decoder),
-                })
-            }
-            D3D10_SB_OPCODE_UDIV => {
-                Operands::Udiv(Udiv {
-                    dst_quotient: OperandToken0::parse(decoder),
-                    dst_remainder: OperandToken0::parse(decoder),
-                    a: OperandToken0::parse(decoder),
-                    b: OperandToken0::parse(decoder),
-                })
-            }
+            D3D10_SB_OPCODE_INEG => Operands::Ineg(Ineg {
+                dst: OperandToken0::parse(decoder),
+                src: OperandToken0::parse(decoder),
+            }),
+            D3D10_SB_OPCODE_UDIV => Operands::Udiv(Udiv {
+                dst_quotient: OperandToken0::parse(decoder),
+                dst_remainder: OperandToken0::parse(decoder),
+                a: OperandToken0::parse(decoder),
+                b: OperandToken0::parse(decoder),
+            }),
             D3D10_SB_OPCODE_CUSTOMDATA => {
-                let class = DECODE_D3D10_SB_CUSTOMDATA_CLASS(unsafe { *opcode.word });
-                let length = decoder.read_u32();  // length in DWORDs including header
-                // Skip the data (length - 2 because we already read opcode and length tokens)
+                let class = DECODE_D3D10_SB_CUSTOMDATA_CLASS(opcode.raw_word());
+                let length = decoder.read_u32(); // length in DWORDs including header
+                                                 // Skip the data (length - 2 because we already read opcode and length tokens)
                 if length > 2 {
                     decoder.skip(4 * (length as usize - 2));
                 }
@@ -2686,16 +2503,13 @@ impl<'a> SparseInstruction<'a> {
             }
             _ => {
                 if len > 1 {
-                    decoder.skip(4 * (len as usize  - 1));
+                    decoder.skip(4 * (len as usize - 1));
                 }
 
                 Operands::Unknown
             }
         };
 
-        SparseInstruction {
-            opcode,
-            operands,
-        }
+        SparseInstruction { opcode, operands }
     }
 }

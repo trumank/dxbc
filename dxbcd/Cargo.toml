@@ -7,3 +7,4 @@ edition = "2021"
 [dependencies]
 dxbc = { path = "../dxbc" }
 term = "0.5"
+byteorder = "1"

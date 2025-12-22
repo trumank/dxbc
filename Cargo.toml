@@ -5,3 +5,6 @@ members = [
     "dxbcross",
     "dxbcd",
 ]
+
+[profile.release]
+debug = true
