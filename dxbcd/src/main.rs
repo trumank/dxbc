@@ -62,6 +62,7 @@ impl Write for Output {
 struct DisasmConsumer {
     out: Output,
     indent: u32,
+    base_offset: u32,
 }
 
 const COMMENT_COLOR: term::color::Color = term::color::BRIGHT_BLACK;
@@ -118,12 +119,13 @@ impl DisasmConsumer {
         Self {
             out: Output::new(),
             indent: 0,
+            base_offset: 0,
         }
     }
 
     fn begin_instruction<'a>(&mut self, opcode: OpcodeToken0<'a>, offset: u32, instruction: &str) {
         self.out.fg(COMMENT_COLOR).unwrap();
-        write!(self.out, "{:#08x}: ", offset).unwrap();
+        write!(self.out, "{:#x}: ", self.base_offset + offset).unwrap();
         self.out.reset().unwrap();
 
         if self.indent > 0 {
@@ -613,7 +615,27 @@ impl Consumer for DisasmConsumer {
         Action::Continue
     }
 
-    fn consume_shex(&mut self, osgn: &dxbc::dr::ShexHeader) -> Action {
+    fn consume_shex(&mut self, shex: &dxbc::dr::ShexHeader) -> Action {
+        // SHEX header is 8 bytes (version token + length token)
+        self.base_offset = 8;
+
+        let shader_type = match shex.program_type {
+            0 => "ps",
+            1 => "vs",
+            2 => "gs",
+            3 => "hs",
+            4 => "ds",
+            5 => "cs",
+            _ => "??",
+        };
+
+        self.out.fg(COMMENT_COLOR).unwrap();
+        write!(self.out, "0x0: ").unwrap();
+        self.out.reset().unwrap();
+        self.out.fg(OPCODE_COLOR).unwrap();
+        writeln!(self.out, "{}_{}_{}", shader_type, shex.major, shex.minor).unwrap();
+        self.out.reset().unwrap();
+
         Action::Continue
     }
 
