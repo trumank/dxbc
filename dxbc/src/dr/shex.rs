@@ -479,7 +479,7 @@ impl<'a> OpcodeToken1<'a> {
     }
 
     pub fn get_extended_opcode_type(&self) -> ExtendedOpcodeType {
-        ExtendedOpcodeType::from_word(DECODE_D3D10_SB_TOKENIZED_INSTRUCTION_LENGTH(self.word(0)))
+        ExtendedOpcodeType::from_word(DECODE_D3D10_SB_EXTENDED_OPCODE_TYPE(self.word(0)))
     }
 
     pub fn get_opcode_modifier(&self) -> u32 {
@@ -496,6 +496,24 @@ impl<'a> OpcodeToken1<'a> {
         } else {
             None
         }
+    }
+
+    pub fn get_extended_resource_dimension(&self) -> ResourceDimension {
+        ResourceDimension::from_word(DECODE_D3D11_SB_EXTENDED_RESOURCE_DIMENSION(self.word(0)))
+    }
+
+    pub fn get_extended_resource_return_type(
+        &self,
+        component: ComponentName,
+    ) -> ResourceReturnType {
+        ResourceReturnType::from_word(DECODE_D3D11_SB_EXTENDED_RESOURCE_RETURN_TYPE(
+            self.word(0),
+            component as u32,
+        ))
+    }
+
+    pub fn get_extended_resource_structure_stride(&self) -> u32 {
+        DECODE_D3D11_SB_EXTENDED_RESOURCE_DIMENSION_STRUCTURE_STRIDE(self.word(0))
     }
 }
 
@@ -1354,6 +1372,19 @@ pub struct Ld<'a> {
 pub struct DclInputSgv<'a> {
     pub operand: OperandToken0<'a>,
     pub operand_2: OperandToken0<'a>,
+}
+
+impl<'a> DclInputSgv<'a> {
+    pub fn get_input_register(&self) -> u32 {
+        match self.operand.get_immediate(0) {
+            Immediate::U32(reg) => reg,
+            _ => !0,
+        }
+    }
+
+    pub fn get_system_name(&self) -> NameToken {
+        NameToken::from_word(DECODE_D3D10_SB_NAME(self.operand_2.raw_word()))
+    }
 }
 
 #[derive(Debug)]

@@ -69,12 +69,13 @@ const COMMENT_COLOR: term::color::Color = term::color::BRIGHT_BLACK;
 const OPCODE_COLOR: term::color::Color = term::color::BLUE;
 const IMMEDIATE_COLOR: term::color::Color = term::color::BRIGHT_BLACK;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum ImmediateFormat {
-    Float,       // 1.500000
-    SignedInt,   // -5, 10
-    UnsignedInt, // 5, 10
-    Hex,         // 0xDEADBEEF
+    Float,        // 1.500000 - always uses spaces
+    FloatCompact, // 1.500000 - no spaces for integer-looking values (for mov/movc)
+    SignedInt,    // -5, 10
+    UnsignedInt,  // 5, 10
+    Hex,          // 0xDEADBEEF
 }
 
 fn get_name_token_name(mode: NameToken) -> &'static str {
@@ -114,6 +115,100 @@ fn get_test_boolean_name(test: TestBoolean) -> &'static str {
     }
 }
 
+fn get_cb_access_pattern_name(pattern: ConstantBufferIndexPattern) -> &'static str {
+    match pattern {
+        ConstantBufferIndexPattern::Immediate => "immediateIndexed",
+        ConstantBufferIndexPattern::Dynamic => "dynamicIndexed",
+    }
+}
+
+fn get_sampler_mode_name(mode: SamplerMode) -> &'static str {
+    match mode {
+        SamplerMode::Default => "mode_default",
+        SamplerMode::Comparison => "mode_comparison",
+        SamplerMode::Mono => "mode_mono",
+    }
+}
+
+fn get_resource_return_type_name(ty: dxbc::dr::shex::ResourceReturnType) -> &'static str {
+    use dxbc::dr::shex::ResourceReturnType;
+    match ty {
+        ResourceReturnType::Unorm => "unorm",
+        ResourceReturnType::Snorm => "snorm",
+        ResourceReturnType::Sint => "sint",
+        ResourceReturnType::Uint => "uint",
+        ResourceReturnType::Float => "float",
+        ResourceReturnType::Mixed => "mixed",
+        ResourceReturnType::Double => "double",
+        ResourceReturnType::Continued => "continued",
+        ResourceReturnType::Unused => "unused",
+    }
+}
+
+fn get_resource_dimension_name(dim: ResourceDimension) -> &'static str {
+    match dim {
+        ResourceDimension::Unknown => "unknown",
+        ResourceDimension::Buffer => "buffer",
+        ResourceDimension::Texture1D => "texture1d",
+        ResourceDimension::Texture2D => "texture2d",
+        ResourceDimension::Texture2DMS => "texture2dms",
+        ResourceDimension::Texture3D => "texture3d",
+        ResourceDimension::TextureCube => "texturecube",
+        ResourceDimension::Texture1DArray => "texture1darray",
+        ResourceDimension::Texture2DArray => "texture2darray",
+        ResourceDimension::Texture2DMSArray => "texture2dmsarray",
+        ResourceDimension::TextureCubeArray => "texturecubearray",
+        ResourceDimension::RawBuffer => "raw_buffer",
+        ResourceDimension::StructuredBuffer => "structured_buffer",
+    }
+}
+
+fn format_float_literal(val: u32) -> String {
+    let exponent = (val >> 23) & 0xFF;
+    let mantissa = val & 0x7FFFFF;
+    let sign = val >> 31;
+
+    // Denormalized floats (exponent == 0, mantissa != 0) - show as integer
+    if exponent == 0 && mantissa != 0 {
+        return format!("{}", val);
+    }
+
+    // Infinity (exponent == 0xFF, mantissa == 0) - show as hex
+    // NaN (exponent == 0xFF, mantissa != 0) - show as unsigned decimal
+    if exponent == 0xFF {
+        if mantissa == 0 {
+            return format!("0x{:x}", val);
+        } else {
+            return format!("{}", val);
+        }
+    }
+
+    let f = f32::from_bits(val);
+
+    // Negative zero
+    if val == 0x80000000 {
+        return "-0".to_string();
+    }
+
+    // Check if the float is exactly representable as an integer
+    if f.is_finite() && f == f.trunc() && f.abs() < 1e9 {
+        format!("{}", f as i64)
+    } else {
+        // d3dcompiler shows f32 with f64-level precision
+        format!("{}", f as f64)
+    }
+}
+
+fn format_double_literal(val: u64) -> String {
+    let f = f64::from_bits(val);
+    // Check if the double is exactly representable as an integer
+    if f.is_finite() && f == f.trunc() && f.abs() < 1e15 {
+        format!("{}", f as i64)
+    } else {
+        format!("{}", f)
+    }
+}
+
 impl DisasmConsumer {
     fn new() -> Self {
         Self {
@@ -144,9 +239,26 @@ impl DisasmConsumer {
 
     fn write_instruction<'a>(&mut self, opcode: OpcodeToken0<'a>, offset: u32, instruction: &str) {
         self.begin_instruction(opcode, offset, instruction);
-        //if opcode.is_saturated() {
-        //    write!(self.out, "_sat").unwrap();
-        //}
+
+        let mut ex = opcode.get_extended_opcode();
+        while let Some(opcode) = ex {
+            // TODO:
+            ex = opcode.get_extended_opcode();
+        }
+
+        self.end_instruction();
+    }
+
+    fn write_instruction_sat<'a>(
+        &mut self,
+        opcode: OpcodeToken0<'a>,
+        offset: u32,
+        instruction: &str,
+    ) {
+        self.begin_instruction(opcode, offset, instruction);
+        if opcode.is_saturated() {
+            write!(self.out, "_sat").unwrap();
+        }
 
         let mut ex = opcode.get_extended_opcode();
         while let Some(opcode) = ex {
@@ -159,35 +271,81 @@ impl DisasmConsumer {
 
     fn write_resource_return_type<'a>(
         &mut self,
-        opcode: OpcodeToken0<'a>,
+        _opcode: OpcodeToken0<'a>,
         return_type: ResourceReturnTypeToken0<'a>,
     ) {
-        write!(self.out, "(").unwrap();
         write!(
             self.out,
-            "{:?}, ",
-            return_type.get_return_type(ComponentName::X)
+            "({},{},{},{})",
+            get_resource_return_type_name(return_type.get_return_type(ComponentName::X)),
+            get_resource_return_type_name(return_type.get_return_type(ComponentName::Y)),
+            get_resource_return_type_name(return_type.get_return_type(ComponentName::Z)),
+            get_resource_return_type_name(return_type.get_return_type(ComponentName::W)),
         )
         .unwrap();
-        write!(
-            self.out,
-            "{:?}, ",
-            return_type.get_return_type(ComponentName::Y)
-        )
-        .unwrap();
-        write!(
-            self.out,
-            "{:?}, ",
-            return_type.get_return_type(ComponentName::Z)
-        )
-        .unwrap();
-        write!(
-            self.out,
-            "{:?}",
-            return_type.get_return_type(ComponentName::W)
-        )
-        .unwrap();
-        write!(self.out, ")").unwrap();
+    }
+
+    fn write_indexable_suffix<'a>(&mut self, opcode: OpcodeToken0<'a>) {
+        // Walk through extended opcodes to find ResourceDim and ResourceReturnType
+        let mut dim = None;
+        let mut return_type = None;
+        let mut stride = None;
+
+        let mut ex = opcode.get_extended_opcode();
+        while let Some(ext) = ex {
+            match ext.get_extended_opcode_type() {
+                ExtendedOpcodeType::ResourceDim => {
+                    dim = Some(ext.get_extended_resource_dimension());
+                    stride = Some(ext.get_extended_resource_structure_stride());
+                }
+                ExtendedOpcodeType::ResourceReturnType => {
+                    return_type = Some((
+                        ext.get_extended_resource_return_type(ComponentName::X),
+                        ext.get_extended_resource_return_type(ComponentName::Y),
+                        ext.get_extended_resource_return_type(ComponentName::Z),
+                        ext.get_extended_resource_return_type(ComponentName::W),
+                    ));
+                }
+                _ => {}
+            }
+            ex = ext.get_extended_opcode();
+        }
+
+        if let Some(d) = dim {
+            // For structured buffers, show both stride and return type
+            if matches!(d, ResourceDimension::StructuredBuffer) {
+                if let Some(s) = stride {
+                    write!(self.out, "_indexable(structured_buffer, stride={})", s).unwrap();
+                } else {
+                    write!(self.out, "_indexable(structured_buffer)").unwrap();
+                }
+                // Structured buffers also include return type after stride
+                if let Some((x, y, z, w)) = return_type {
+                    write!(
+                        self.out,
+                        "({},{},{},{})",
+                        get_resource_return_type_name(x),
+                        get_resource_return_type_name(y),
+                        get_resource_return_type_name(z),
+                        get_resource_return_type_name(w),
+                    )
+                    .unwrap();
+                }
+            } else {
+                write!(self.out, "_indexable({})", get_resource_dimension_name(d)).unwrap();
+                if let Some((x, y, z, w)) = return_type {
+                    write!(
+                        self.out,
+                        "({},{},{},{})",
+                        get_resource_return_type_name(x),
+                        get_resource_return_type_name(y),
+                        get_resource_return_type_name(z),
+                        get_resource_return_type_name(w),
+                    )
+                    .unwrap();
+                }
+            }
+        }
     }
 
     fn write_mask(&mut self, mask: ComponentMask) {
@@ -215,14 +373,15 @@ impl DisasmConsumer {
             }
             Immediate::Relative(operand) => {
                 self.write_operand(&operand, ImmediateFormat::Float);
+                write!(self.out, " + 0").unwrap();
             }
             Immediate::U32Relative(val, operand) => {
-                write!(self.out, "{} + ", val).unwrap();
                 self.write_operand(&operand, ImmediateFormat::Float);
+                write!(self.out, " + {}", val).unwrap();
             }
             Immediate::U64Relative(val, operand) => {
-                write!(self.out, "{} + ", val).unwrap();
                 self.write_operand(&operand, ImmediateFormat::Float);
+                write!(self.out, " + {}", val).unwrap();
             }
         }
     }
@@ -258,26 +417,50 @@ impl DisasmConsumer {
                     match imm {
                         Immediate::U32(val) => {
                             let formatted = match format {
-                                ImmediateFormat::Float => format!("{:.6}", f32::from_bits(val)),
+                                ImmediateFormat::Float | ImmediateFormat::FloatCompact => {
+                                    format_float_literal(val)
+                                }
                                 ImmediateFormat::SignedInt => format!("{}", val as i32),
                                 ImmediateFormat::UnsignedInt => format!("{}", val),
-                                ImmediateFormat::Hex => format!("0x{:08X}", val),
+                                ImmediateFormat::Hex => {
+                                    // Show decimal for small values and values near max (like -1, -2, ... -256)
+                                    if val < 0x4000 || val >= 0xffffff00 {
+                                        format!("{}", val)
+                                    } else {
+                                        format!("0x{:x}", val)
+                                    }
+                                }
                             };
                             literals.push(formatted);
                         }
                         Immediate::U64(val) => {
                             let formatted = match format {
-                                ImmediateFormat::Float => format!("{:.6}", f64::from_bits(val)),
+                                ImmediateFormat::Float | ImmediateFormat::FloatCompact => {
+                                    format_double_literal(val)
+                                }
                                 ImmediateFormat::SignedInt => format!("{}", val as i64),
                                 ImmediateFormat::UnsignedInt => format!("{}", val),
-                                ImmediateFormat::Hex => format!("0x{:016X}", val),
+                                ImmediateFormat::Hex => {
+                                    if val < 0x4000 || val >= 0xffffffffffffff00 {
+                                        format!("{}", val)
+                                    } else {
+                                        format!("0x{:x}", val)
+                                    }
+                                }
                             };
                             literals.push(formatted);
                         }
                         _ => {}
                     }
                 }
-                write!(self.out, "{}", literals.join(", ")).unwrap();
+                // d3dcompiler spacing rule:
+                // - FloatCompact: never use spaces (for mov/movc)
+                // - Everything else: always use spaces
+                let separator = match format {
+                    ImmediateFormat::FloatCompact => ",",
+                    _ => ", ",
+                };
+                write!(self.out, "{}", literals.join(separator)).unwrap();
                 self.out.reset().unwrap();
 
                 write!(self.out, ")").unwrap();
@@ -307,7 +490,35 @@ impl DisasmConsumer {
             OperandType::Resource => "t",
             OperandType::Sampler => "s",
             OperandType::ConstantBuffer => "cb",
-
+            OperandType::UnorderedAccessView => "u",
+            OperandType::ThreadGroupSharedMemory => "g",
+            OperandType::InputThreadId => "vThreadID",
+            OperandType::InputThreadGroupId => "vThreadGroupID",
+            OperandType::InputThreadIdInGroup => "vThreadIDInGroup",
+            OperandType::InputThreadIdInGroupFlattened => "vThreadIDInGroupFlattened",
+            OperandType::InputCoverageMask => "vCoverage",
+            OperandType::ImmediateConstantBuffer => "icb",
+            OperandType::IndexableTemp => "x",
+            OperandType::OutputDepth => {
+                write!(self.out, "oDepth").unwrap();
+                return;
+            }
+            OperandType::OutputDepthGreaterEqual => {
+                write!(self.out, "oDepthGE").unwrap();
+                return;
+            }
+            OperandType::OutputDepthLessEqual => {
+                write!(self.out, "oDepthLE").unwrap();
+                return;
+            }
+            OperandType::OutputCoverageMask => {
+                write!(self.out, "oMask").unwrap();
+                return;
+            }
+            OperandType::Null => {
+                write!(self.out, "null").unwrap();
+                return;
+            }
             OperandType::Immediate32 | OperandType::Immediate64 => {
                 return;
             }
@@ -318,15 +529,36 @@ impl DisasmConsumer {
 
         let dim = operand.get_index_dimension();
 
+        // Indexed inputs (like in geometry/hull shaders) use v[idx0][idx1] format
+        let use_bracket_format = matches!(ty, OperandType::Input | OperandType::Output)
+            && matches!(dim, IndexDimension::D2);
+
+        // ImmediateConstantBuffer always uses brackets: icb[index]
+        let use_single_bracket = matches!(ty, OperandType::ImmediateConstantBuffer);
+
         match dim {
             IndexDimension::D1 => {
-                self.write_immediate(operand.get_immediate(0));
+                if use_single_bracket {
+                    write!(self.out, "[").unwrap();
+                    self.write_immediate(operand.get_immediate(0));
+                    write!(self.out, "]").unwrap();
+                } else {
+                    self.write_immediate(operand.get_immediate(0));
+                }
             }
             IndexDimension::D2 => {
-                self.write_immediate(operand.get_immediate(0));
-                write!(self.out, "[").unwrap();
-                self.write_immediate(operand.get_immediate(1));
-                write!(self.out, "]").unwrap();
+                if use_bracket_format {
+                    write!(self.out, "[").unwrap();
+                    self.write_immediate(operand.get_immediate(0));
+                    write!(self.out, "][").unwrap();
+                    self.write_immediate(operand.get_immediate(1));
+                    write!(self.out, "]").unwrap();
+                } else {
+                    self.write_immediate(operand.get_immediate(0));
+                    write!(self.out, "[").unwrap();
+                    self.write_immediate(operand.get_immediate(1));
+                    write!(self.out, "]").unwrap();
+                }
             }
             _ => {}
         }
@@ -661,10 +893,32 @@ impl Consumer for DisasmConsumer {
                 self.write_instruction(opcode, offset, "dcl_input");
                 match input.operand.get_operand_type() {
                     OperandType::Input => {
-                        write!(self.out, "v{}.", input.get_input_register()).unwrap();
+                        let dim = input.operand.get_index_dimension();
+                        if matches!(dim, IndexDimension::D2) {
+                            // GS/HS/DS input: v[register][vertex]
+                            write!(self.out, "v[").unwrap();
+                            self.write_immediate(input.operand.get_immediate(0));
+                            write!(self.out, "][").unwrap();
+                            self.write_immediate(input.operand.get_immediate(1));
+                            write!(self.out, "].").unwrap();
+                        } else {
+                            write!(self.out, "v{}.", input.get_input_register()).unwrap();
+                        }
                     }
                     OperandType::InputCoverageMask => {
                         write!(self.out, "vCoverage").unwrap();
+                    }
+                    OperandType::InputThreadId => {
+                        write!(self.out, "vThreadID.").unwrap();
+                    }
+                    OperandType::InputThreadGroupId => {
+                        write!(self.out, "vThreadGroupID.").unwrap();
+                    }
+                    OperandType::InputThreadIdInGroup => {
+                        write!(self.out, "vThreadIDInGroup.").unwrap();
+                    }
+                    OperandType::InputThreadIdInGroupFlattened => {
+                        write!(self.out, "vThreadIDInGroupFlattened").unwrap();
                     }
                     _ => {
                         write!(self.out, "TODO").unwrap();
@@ -718,14 +972,12 @@ impl Consumer for DisasmConsumer {
                 };
                 self.write_mask(input.operand.get_component_mask());
 
-                write!(
+                writeln!(
                     self.out,
-                    " {}",
+                    ", {}",
                     get_name_token_name(input.get_system_name())
                 )
                 .unwrap();
-
-                writeln!(self.out).unwrap();
             }
             DclInputPsSgv(input) => {
                 self.write_instruction(opcode, offset, "dcl_input_ps_sgv");
@@ -748,13 +1000,12 @@ impl Consumer for DisasmConsumer {
                 };
                 self.write_mask(input.operand.get_component_mask());
 
-                write!(
+                writeln!(
                     self.out,
-                    " {}",
+                    ", {}",
                     get_name_token_name(input.get_system_name())
                 )
                 .unwrap();
-                writeln!(self.out).unwrap();
             }
             DclOutput(output) => {
                 self.write_instruction(opcode, offset, "dcl_output");
@@ -786,10 +1037,10 @@ impl Consumer for DisasmConsumer {
 
                 writeln!(
                     self.out,
-                    "CB{}[{}], {:?}",
+                    "CB{}[{}], {}",
                     cb.get_binding(),
                     cb.get_size(),
-                    cb.get_access_pattern()
+                    get_cb_access_pattern_name(cb.get_access_pattern())
                 )
                 .unwrap();
             }
@@ -799,18 +1050,21 @@ impl Consumer for DisasmConsumer {
                     self.out,
                     "{}",
                     match opcode.get_resource_dimension() {
+                        ResourceDimension::Buffer => "_buffer",
                         ResourceDimension::Texture1D => "_texture1d",
                         ResourceDimension::Texture2D => "_texture2d",
                         ResourceDimension::Texture3D => "_texture3d",
                         ResourceDimension::TextureCube => "_texturecube",
+                        ResourceDimension::TextureCubeArray => "_texturecubearray",
                         ResourceDimension::Texture2DMS => "_texture2dms",
+                        ResourceDimension::Texture1DArray => "_texture1darray",
+                        ResourceDimension::Texture2DArray => "_texture2darray",
+                        ResourceDimension::Texture2DMSArray => "_texture2dmsarray",
                         _ => "",
                     }
                 )
                 .unwrap();
                 self.end_instruction();
-
-                // TODO: resource dim
 
                 self.write_resource_return_type(opcode, resource.return_type);
                 writeln!(self.out, " t{}", resource.get_register()).unwrap();
@@ -819,9 +1073,12 @@ impl Consumer for DisasmConsumer {
                 self.write_instruction(opcode, offset, "dcl_sampler");
 
                 write!(self.out, "s{}, ", sampler.get_register()).unwrap();
-                writeln!(self.out, "{:?}", opcode.get_sampler_mode()).unwrap();
-
-                // TODO: mode
+                writeln!(
+                    self.out,
+                    "{}",
+                    get_sampler_mode_name(opcode.get_sampler_mode())
+                )
+                .unwrap();
             }
             DclTemps(temps) => {
                 self.write_instruction(opcode, offset, "dcl_temps");
@@ -833,7 +1090,7 @@ impl Consumer for DisasmConsumer {
 
                 writeln!(
                     self.out,
-                    "X{}[{}], {}",
+                    "x{}[{}], {}",
                     temps.register_index, temps.register_count, temps.num_components
                 )
                 .unwrap();
@@ -842,10 +1099,10 @@ impl Consumer for DisasmConsumer {
                 self.write_instruction(opcode, offset, "dcl_output_siv");
                 write!(self.out, "o{}.", siv.get_output_register()).unwrap();
                 self.write_mask(siv.operand.get_component_mask());
-                writeln!(self.out, ", {:?}", siv.get_system_name()).unwrap();
+                writeln!(self.out, ", {}", get_name_token_name(siv.get_system_name())).unwrap();
             }
             Add(add) => {
-                self.write_instruction(opcode, offset, "add");
+                self.write_instruction_sat(opcode, offset, "add");
                 self.write_operands(&[add.dst, add.a, add.b], ImmediateFormat::Float);
             }
             And(and) => {
@@ -853,16 +1110,16 @@ impl Consumer for DisasmConsumer {
                 self.write_operands(&[and.dst, and.a, and.b], ImmediateFormat::Hex);
             }
             Mul(mul) => {
-                self.write_instruction(opcode, offset, "mul");
+                self.write_instruction_sat(opcode, offset, "mul");
                 self.write_operands(&[mul.dst, mul.a, mul.b], ImmediateFormat::Float);
             }
             Mad(mad) => {
-                self.write_instruction(opcode, offset, "mad");
+                self.write_instruction_sat(opcode, offset, "mad");
                 self.write_operands(&[mad.dst, mad.a, mad.b, mad.c], ImmediateFormat::Float);
             }
             Mov(mov) => {
-                self.write_instruction(opcode, offset, "mov");
-                self.write_operands(&[mov.dst, mov.src], ImmediateFormat::Float);
+                self.write_instruction_sat(opcode, offset, "mov");
+                self.write_operands(&[mov.dst, mov.src], ImmediateFormat::FloatCompact);
             }
             Itof(itof) => {
                 self.write_instruction(opcode, offset, "itof");
@@ -961,7 +1218,9 @@ impl Consumer for DisasmConsumer {
                 self.write_operands(&[breakc.src], ImmediateFormat::Float);
             }
             Sample(sample) => {
-                self.write_instruction(opcode, offset, "sample");
+                self.begin_instruction(opcode, offset, "sample");
+                self.write_indexable_suffix(opcode);
+                self.end_instruction();
 
                 self.write_operands(
                     &[
@@ -974,7 +1233,9 @@ impl Consumer for DisasmConsumer {
                 );
             }
             SampleL(sample) => {
-                self.write_instruction(opcode, offset, "sample_l");
+                self.begin_instruction(opcode, offset, "sample_l");
+                self.write_indexable_suffix(opcode);
+                self.end_instruction();
 
                 self.write_operands(
                     &[
@@ -992,23 +1253,23 @@ impl Consumer for DisasmConsumer {
                 writeln!(self.out).unwrap();
             }
             Div(div) => {
-                self.write_instruction(opcode, offset, "div");
+                self.write_instruction_sat(opcode, offset, "div");
                 self.write_operands(&[div.dst, div.a, div.b], ImmediateFormat::Float);
             }
             Dp2(dp2) => {
-                self.write_instruction(opcode, offset, "dp2");
+                self.write_instruction_sat(opcode, offset, "dp2");
                 self.write_operands(&[dp2.dst, dp2.a, dp2.b], ImmediateFormat::Float);
             }
             Dp3(dp3) => {
-                self.write_instruction(opcode, offset, "dp3");
+                self.write_instruction_sat(opcode, offset, "dp3");
                 self.write_operands(&[dp3.dst, dp3.a, dp3.b], ImmediateFormat::Float);
             }
             Dp4(dp4) => {
-                self.write_instruction(opcode, offset, "dp4");
+                self.write_instruction_sat(opcode, offset, "dp4");
                 self.write_operands(&[dp4.dst, dp4.a, dp4.b], ImmediateFormat::Float);
             }
             Frc(frc) => {
-                self.write_instruction(opcode, offset, "frc");
+                self.write_instruction_sat(opcode, offset, "frc");
                 self.write_operands(&[frc.dst, frc.src], ImmediateFormat::Float);
             }
             Ftoi(ftoi) => {
@@ -1017,11 +1278,11 @@ impl Consumer for DisasmConsumer {
             }
             Iadd(iadd) => {
                 self.write_instruction(opcode, offset, "iadd");
-                self.write_operands(&[iadd.dst, iadd.a, iadd.b], ImmediateFormat::SignedInt);
+                self.write_operands(&[iadd.dst, iadd.a, iadd.b], ImmediateFormat::Hex);
             }
             Ieq(ieq) => {
                 self.write_instruction(opcode, offset, "ieq");
-                self.write_operands(&[ieq.dst, ieq.a, ieq.b], ImmediateFormat::SignedInt);
+                self.write_operands(&[ieq.dst, ieq.a, ieq.b], ImmediateFormat::UnsignedInt);
             }
             Ige(ige) => {
                 self.write_instruction(opcode, offset, "ige");
@@ -1033,10 +1294,12 @@ impl Consumer for DisasmConsumer {
             }
             Ine(ine) => {
                 self.write_instruction(opcode, offset, "ine");
-                self.write_operands(&[ine.dst, ine.a, ine.b], ImmediateFormat::SignedInt);
+                self.write_operands(&[ine.dst, ine.a, ine.b], ImmediateFormat::UnsignedInt);
             }
             Ld(ld) => {
-                self.write_instruction(opcode, offset, "ld");
+                self.begin_instruction(opcode, offset, "ld");
+                self.write_indexable_suffix(opcode);
+                self.end_instruction();
                 self.write_operands(
                     &[ld.dst, ld.src_address, ld.src_resource],
                     ImmediateFormat::Float,
@@ -1044,13 +1307,22 @@ impl Consumer for DisasmConsumer {
             }
             DclInputSgv(sgv) => {
                 self.write_instruction(opcode, offset, "dcl_input_sgv");
-                self.write_operands(&[sgv.operand, sgv.operand_2], ImmediateFormat::Float);
+                match sgv.operand.get_operand_type() {
+                    OperandType::Input => {
+                        write!(self.out, "v{}.", sgv.get_input_register()).unwrap();
+                    }
+                    _ => {
+                        write!(self.out, "TODO").unwrap();
+                    }
+                };
+                self.write_mask(sgv.operand.get_component_mask());
+                writeln!(self.out, ", {}", get_name_token_name(sgv.get_system_name())).unwrap();
             }
             Imul(imul) => {
                 self.write_instruction(opcode, offset, "imul");
                 self.write_operands(
                     &[imul.dst_hi, imul.dst_lo, imul.a, imul.b],
-                    ImmediateFormat::SignedInt,
+                    ImmediateFormat::Hex,
                 );
             }
             Ishl(ishl) => {
@@ -1062,7 +1334,9 @@ impl Consumer for DisasmConsumer {
                 self.write_operands(&[ishr.dst, ishr.a, ishr.b], ImmediateFormat::SignedInt);
             }
             LdMs(ldms) => {
-                self.write_instruction(opcode, offset, "ld_ms");
+                self.begin_instruction(opcode, offset, "ld_ms");
+                self.write_indexable_suffix(opcode);
+                self.end_instruction();
                 self.write_operands(
                     &[
                         ldms.dst,
@@ -1090,10 +1364,10 @@ impl Consumer for DisasmConsumer {
                 self.write_operands(&[ne.dst, ne.a, ne.b], ImmediateFormat::Float);
             }
             Movc(movc) => {
-                self.write_instruction(opcode, offset, "movc");
+                self.write_instruction_sat(opcode, offset, "movc");
                 self.write_operands(
                     &[movc.dst, movc.condition, movc.src_true, movc.src_false],
-                    ImmediateFormat::Float,
+                    ImmediateFormat::FloatCompact,
                 );
             }
             Or(or) => {
@@ -1109,19 +1383,19 @@ impl Consumer for DisasmConsumer {
                 self.write_operands(&[not.dst, not.src], ImmediateFormat::Hex);
             }
             Sqrt(sqrt) => {
-                self.write_instruction(opcode, offset, "sqrt");
+                self.write_instruction_sat(opcode, offset, "sqrt");
                 self.write_operands(&[sqrt.dst, sqrt.src], ImmediateFormat::Float);
             }
             Rsq(rsq) => {
-                self.write_instruction(opcode, offset, "rsq");
+                self.write_instruction_sat(opcode, offset, "rsq");
                 self.write_operands(&[rsq.dst, rsq.src], ImmediateFormat::Float);
             }
             Min(min) => {
-                self.write_instruction(opcode, offset, "min");
+                self.write_instruction_sat(opcode, offset, "min");
                 self.write_operands(&[min.dst, min.a, min.b], ImmediateFormat::Float);
             }
             Max(max) => {
-                self.write_instruction(opcode, offset, "max");
+                self.write_instruction_sat(opcode, offset, "max");
                 self.write_operands(&[max.dst, max.a, max.b], ImmediateFormat::Float);
             }
             RoundNe(round) => {
@@ -1148,11 +1422,11 @@ impl Consumer for DisasmConsumer {
                 );
             }
             Exp(exp) => {
-                self.write_instruction(opcode, offset, "exp");
+                self.write_instruction_sat(opcode, offset, "exp");
                 self.write_operands(&[exp.dst, exp.src], ImmediateFormat::Float);
             }
             Log(log) => {
-                self.write_instruction(opcode, offset, "log");
+                self.write_instruction_sat(opcode, offset, "log");
                 self.write_operands(&[log.dst, log.src], ImmediateFormat::Float);
             }
             DerivRtx(deriv) => {
@@ -1176,13 +1450,10 @@ impl Consumer for DisasmConsumer {
             }
             Imad(imad) => {
                 self.write_instruction(opcode, offset, "imad");
-                self.write_operands(
-                    &[imad.dst, imad.a, imad.b, imad.c],
-                    ImmediateFormat::SignedInt,
-                );
+                self.write_operands(&[imad.dst, imad.a, imad.b, imad.c], ImmediateFormat::Hex);
             }
             Rcp(rcp) => {
-                self.write_instruction(opcode, offset, "rcp");
+                self.write_instruction_sat(opcode, offset, "rcp");
                 self.write_operands(&[rcp.dst, rcp.src], ImmediateFormat::Float);
             }
             DerivRtxCoarse(deriv) => {
@@ -1207,14 +1478,23 @@ impl Consumer for DisasmConsumer {
                 writeln!(self.out, ", {}", res.stride).unwrap();
             }
             LdStructured(ld) => {
-                self.write_instruction(opcode, offset, "ld_structured");
-                self.write_operands(
-                    &[ld.dst, ld.src_address, ld.src_byte_offset, ld.src_resource],
-                    ImmediateFormat::Float,
-                );
+                self.begin_instruction(opcode, offset, "ld_structured");
+                self.write_indexable_suffix(opcode);
+                self.end_instruction();
+                // dst, src_address (int), src_byte_offset (int), src_resource
+                self.write_operand(&ld.dst, ImmediateFormat::Float);
+                write!(self.out, ", ").unwrap();
+                self.write_operand(&ld.src_address, ImmediateFormat::UnsignedInt);
+                write!(self.out, ", ").unwrap();
+                self.write_operand(&ld.src_byte_offset, ImmediateFormat::UnsignedInt);
+                write!(self.out, ", ").unwrap();
+                self.write_operand(&ld.src_resource, ImmediateFormat::Float);
+                writeln!(self.out).unwrap();
             }
             SampleB(sample) => {
-                self.write_instruction(opcode, offset, "sample_b");
+                self.begin_instruction(opcode, offset, "sample_b");
+                self.write_indexable_suffix(opcode);
+                self.end_instruction();
                 self.write_operands(
                     &[
                         sample.dst,
@@ -1228,11 +1508,11 @@ impl Consumer for DisasmConsumer {
             }
             Ult(ult) => {
                 self.write_instruction(opcode, offset, "ult");
-                self.write_operands(&[ult.dst, ult.a, ult.b], ImmediateFormat::UnsignedInt);
+                self.write_operands(&[ult.dst, ult.a, ult.b], ImmediateFormat::Hex);
             }
             Uge(uge) => {
                 self.write_instruction(opcode, offset, "uge");
-                self.write_operands(&[uge.dst, uge.a, uge.b], ImmediateFormat::UnsignedInt);
+                self.write_operands(&[uge.dst, uge.a, uge.b], ImmediateFormat::Hex);
             }
             Ushr(ushr) => {
                 self.write_instruction(opcode, offset, "ushr");
@@ -1242,7 +1522,7 @@ impl Consumer for DisasmConsumer {
                 self.write_instruction(opcode, offset, "bfi");
                 self.write_operands(
                     &[bfi.dst, bfi.width, bfi.offset, bfi.src0, bfi.src1],
-                    ImmediateFormat::Hex,
+                    ImmediateFormat::UnsignedInt,
                 );
             }
             DclThreadGroup(tg) => {
@@ -1259,7 +1539,11 @@ impl Consumer for DisasmConsumer {
                         ResourceDimension::Texture2D => "_texture2d",
                         ResourceDimension::Texture3D => "_texture3d",
                         ResourceDimension::TextureCube => "_texturecube",
+                        ResourceDimension::TextureCubeArray => "_texturecubearray",
                         ResourceDimension::Texture2DMS => "_texture2dms",
+                        ResourceDimension::Texture1DArray => "_texture1darray",
+                        ResourceDimension::Texture2DArray => "_texture2darray",
+                        ResourceDimension::Texture2DMSArray => "_texture2dmsarray",
                         ResourceDimension::Buffer => "_buffer",
                         _ => "",
                     }
@@ -1267,6 +1551,7 @@ impl Consumer for DisasmConsumer {
                 .unwrap();
                 self.end_instruction();
                 self.write_resource_return_type(opcode, uav.return_type);
+                write!(self.out, " ").unwrap();
                 self.write_operand(&uav.operand, ImmediateFormat::Float);
                 writeln!(self.out).unwrap();
             }
@@ -1276,7 +1561,9 @@ impl Consumer for DisasmConsumer {
                 writeln!(self.out, ", {}, {}", tgsm.stride, tgsm.count).unwrap();
             }
             LdUavTyped(ld) => {
-                self.write_instruction(opcode, offset, "ld_uav_typed");
+                self.begin_instruction(opcode, offset, "ld_uav_typed");
+                self.write_indexable_suffix(opcode);
+                self.end_instruction();
                 self.write_operands(
                     &[ld.dst, ld.src_address, ld.src_uav],
                     ImmediateFormat::Float,
@@ -1305,15 +1592,15 @@ impl Consumer for DisasmConsumer {
             }
             StoreStructured(store) => {
                 self.write_instruction(opcode, offset, "store_structured");
-                self.write_operands(
-                    &[
-                        store.dst,
-                        store.dst_address,
-                        store.dst_byte_offset,
-                        store.src,
-                    ],
-                    ImmediateFormat::Float,
-                );
+                // dst, dst_address (int), dst_byte_offset (int), src (float)
+                self.write_operand(&store.dst, ImmediateFormat::Float);
+                write!(self.out, ", ").unwrap();
+                self.write_operand(&store.dst_address, ImmediateFormat::UnsignedInt);
+                write!(self.out, ", ").unwrap();
+                self.write_operand(&store.dst_byte_offset, ImmediateFormat::UnsignedInt);
+                write!(self.out, ", ").unwrap();
+                self.write_operand(&store.src, ImmediateFormat::Float);
+                writeln!(self.out).unwrap();
             }
             ImmAtomicIadd(atomic) => {
                 self.write_instruction(opcode, offset, "imm_atomic_iadd");
@@ -1323,7 +1610,7 @@ impl Consumer for DisasmConsumer {
                 );
             }
             Sync(sync) => {
-                self.write_instruction(opcode, offset, "sync");
+                self.begin_instruction(opcode, offset, "sync");
                 // Parse sync flags from the opcode
                 let flags = sync.flags;
                 if (flags >> 11) & 1 != 0 {
@@ -1349,7 +1636,9 @@ impl Consumer for DisasmConsumer {
                 self.write_operands(&[imin.dst, imin.a, imin.b], ImmediateFormat::SignedInt);
             }
             SampleClz(sample) => {
-                self.write_instruction(opcode, offset, "sample_c_lz");
+                self.begin_instruction(opcode, offset, "sample_c_lz");
+                self.write_indexable_suffix(opcode);
+                self.end_instruction();
                 self.write_operands(
                     &[
                         sample.dst,
@@ -1395,11 +1684,19 @@ impl Consumer for DisasmConsumer {
             }
             EmitStream(emit) => {
                 self.write_instruction(opcode, offset, "emit_stream");
-                self.write_operands(&[emit.stream], ImmediateFormat::UnsignedInt);
+                if let Some(Immediate::U32(idx)) = emit.stream.get_immediates().first() {
+                    writeln!(self.out, "m{}", idx).unwrap();
+                } else {
+                    writeln!(self.out, "m0").unwrap();
+                }
             }
             CutStream(cut) => {
                 self.write_instruction(opcode, offset, "cut_stream");
-                self.write_operands(&[cut.stream], ImmediateFormat::UnsignedInt);
+                if let Some(Immediate::U32(idx)) = cut.stream.get_immediates().first() {
+                    writeln!(self.out, "m{}", idx).unwrap();
+                } else {
+                    writeln!(self.out, "m0").unwrap();
+                }
             }
             F32toF16(f32tof16) => {
                 self.write_instruction(opcode, offset, "f32tof16");
@@ -1411,7 +1708,11 @@ impl Consumer for DisasmConsumer {
             }
             DclStream(stream) => {
                 self.write_instruction(opcode, offset, "dcl_stream");
-                self.write_operands(&[stream.stream], ImmediateFormat::UnsignedInt);
+                if let Some(Immediate::U32(idx)) = stream.stream.get_immediates().first() {
+                    writeln!(self.out, "m{}", idx).unwrap();
+                } else {
+                    writeln!(self.out, "m0").unwrap();
+                }
             }
             Call(call) => {
                 self.write_instruction(opcode, offset, "call");
@@ -1483,16 +1784,24 @@ impl Consumer for DisasmConsumer {
                 );
             }
             CustomData(data) => {
-                self.write_instruction(opcode, offset, "customdata");
-                let class_name = match data.class {
-                    0 => "comment",
-                    1 => "debuginfo",
-                    2 => "opaque",
-                    3 => "dcl_immediateConstantBuffer",
-                    4 => "shaderMessage",
-                    _ => "unknown",
+                let instr_name = if data.class == 3 {
+                    "dcl_immediateConstantBuffer"
+                } else {
+                    "customdata"
                 };
-                writeln!(self.out, "{} {{ {} DWORDs }}", class_name, data.length).unwrap();
+                self.write_instruction(opcode, offset, instr_name);
+                if data.class != 3 {
+                    let class_name = match data.class {
+                        0 => "comment",
+                        1 => "debuginfo",
+                        2 => "opaque",
+                        4 => "shaderMessage",
+                        _ => "unknown",
+                    };
+                    writeln!(self.out, "{} {{ {} DWORDs }}", class_name, data.length).unwrap();
+                } else {
+                    writeln!(self.out, "{{ {} DWORDs }}", data.length).unwrap();
+                }
             }
             _ => {
                 println!("  {:?}", instruction);
